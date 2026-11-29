@@ -9,6 +9,7 @@ import { importLatestComplaintsReport } from "@/lib/complaints/import";
 import { syncSelfAuditDocsToDrive } from "@/lib/self-audit-drive";
 import { sendRejectedClaimMails } from "@/lib/mail/rejected-claims";
 import { sendIaScheduleMails } from "@/lib/mail/ia-schedule";
+import { cleanupVisits } from "@/lib/visits/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -64,6 +65,12 @@ export async function GET(request: Request) {
     results.iaSchedule = await sendIaScheduleMails(new URL(request.url).origin);
   } catch (e) {
     results.iaSchedule = { error: e instanceof Error ? e.message : "failed" };
+  }
+  // User activity: page visits older than 180 days go.
+  try {
+    results.visits = await cleanupVisits();
+  } catch (e) {
+    results.visits = { error: e instanceof Error ? e.message : "failed" };
   }
   for (const [name, task] of [["cleanup", cleanupFiles], ["driveSharing", syncSharing]] as const) {
     try {

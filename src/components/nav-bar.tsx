@@ -10,6 +10,7 @@ import { SettingsMenu } from "@/components/settings-menu";
 import { NavList, type NavLink } from "@/components/nav-menu";
 import { DeptSidebar } from "@/components/rail/dept-sidebar";
 import { DashboardBar } from "@/components/rail/dashboard-bar";
+import { VisitTracker } from "@/components/visits/visit-tracker";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { SIDEBAR_KEY } from "@/lib/site";
 import { homeHrefFor } from "@/lib/home/layout";
@@ -62,6 +63,7 @@ function settingsLinksFor(user: CurrentUser): NavLink[] {
     ? [
         { href: "/admin/branches", label: "Branches & Users" },
         { href: "/admin/emails", label: "Email settings" },
+        ...(user.viewOnly ? [] : [{ href: "/admin/activity", label: "User activity" }]),
       ]
     : [{ href: "/account/password", label: "Change password" }];
 }
@@ -287,6 +289,8 @@ export function NavBar({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 rounded-xl bg-neutral-900/[0.04] p-0.5">
+            {/* Page visits (user activity); the warranty officers see how many are online. */}
+            <VisitTracker showOnline={user.role === "officer" && !user.viewOnly} />
             {notifications && (
               <NotificationBell
                 initial={notifications}
