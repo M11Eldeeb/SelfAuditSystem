@@ -296,7 +296,7 @@ export function NavBar({
               <NotificationBell
                 initial={notifications}
                 technician={user.role === "technician"}
-                feedbackHref={user.role === "officer" ? "/admin/feedbacks" : "/audit/feedback"}
+                feedbackHref={user.role === "officer" ? (user.managerKind ? "/admin/my-feedback" : "/admin/feedbacks") : "/audit/feedback"}
                 feedbackLabel={user.role === "officer" ? "All feedback" : "My feedback"}
                 tasksHref={user.role === "officer" ? "/admin/tasks" : "/audit/tasks"}
               />

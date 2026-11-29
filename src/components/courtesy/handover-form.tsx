@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { handOverCourtesyCar, uploadCourtesyPhoto } from "@/app/actions/courtesy-agreements";
 import { FUEL_STEPS, type DamageMark } from "@/lib/courtesy/agreements";
+import { regState, regWarning } from "@/lib/courtesy/fleet";
 import type { FleetCar } from "@/lib/courtesy/agreements-server";
 import { DamageDiagram } from "@/components/courtesy/damage-diagram";
 import { SignaturePad, shrinkPhoto } from "@/components/courtesy/signature-pad";
@@ -67,7 +68,9 @@ export function HandoverForm({ id, cars, carsError, defaultExpiry }: { id: strin
     }
   }
 
-  async function submit() {
+  const regNote = !manual && car ? regWarning(car.regExpiry, expiry || null) : null;
+
+  async function submit(regSeen = false) {
     setError(null);
     const vehicle = manual ? { ...manualCar, label: [manualCar.model, manualCar.plate, manualCar.vin].filter(Boolean).join("  ") } : car;
     if (!vehicle?.plate) return setError("Choose the courtesy car.");
@@ -78,8 +81,13 @@ export function HandoverForm({ id, cars, carsError, defaultExpiry }: { id: strin
     if (!signature) return setError("Sign in the box.");
     if (uploading) return setError("Wait for the photos to finish uploading.");
     setBusy(true);
-    const r = await handOverCourtesyCar(id, { vehicle, mileageOut: Number(km), fuelOut: fuel, damages: marks, wipNo: wip, expiresAt: new Date(expiry).toISOString(), notes, signature, photos: photos.map((p) => p.path) });
+    const r = await handOverCourtesyCar(id, { vehicle, mileageOut: Number(km), fuelOut: fuel, damages: marks, wipNo: wip, expiresAt: new Date(expiry).toISOString(), notes, signature, photos: photos.map((p) => p.path), regSeen });
     setBusy(false);
+    if (r.confirm) {
+      if (window.confirm(`${r.confirm}\n\nHand the car over anyway?`)) await submit(true);
+      else setError(r.confirm);
+      return;
+    }
     if (r.error) return setError(r.error);
     router.refresh();
   }
@@ -123,10 +131,18 @@ export function HandoverForm({ id, cars, carsError, defaultExpiry }: { id: strin
                     <div className="font-bold">{c.plate}</div>
                     <div className={`truncate text-xs ${on ? "text-white/80" : "text-neutral-500"}`}>{c.model || "-"}</div>
                     {c.km != null && <div className={`text-[11px] ${on ? "text-white/70" : "text-neutral-400"}`}>{c.km.toLocaleString("en-US")} km</div>}
+                    {regState(c.regExpiry).state === "expired" && <div className={`text-[11px] font-bold ${on ? "text-red-300" : "text-red-700"}`}>! Registration expired</div>}
+                    {regState(c.regExpiry).state === "soon" && <div className={`text-[11px] font-bold ${on ? "text-amber-300" : "text-amber-700"}`}>Registration expires soon</div>}
                   </button>
                 );
               })}
             </div>
+            {regNote && (
+              <p role="alert" className={`rounded-lg px-3 py-2 text-sm font-semibold ${regNote.bad ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-900"}`}>
+                {regNote.text} Tell the reception manager before handing it over.
+              </p>
+            )}
+            {car && !manual && !car.regExpiry && <p className="text-xs text-neutral-500">The registration expiry of this car is not entered in the portal yet - check its card.</p>}
             {list.length === 0 && (
               <p className="rounded-lg bg-neutral-50 px-3 py-4 text-center text-sm text-neutral-500">
                 {carsError ? `The courtesy cars could not be read (${carsError}) - type the car instead.` : cars.length ? "No available car matches." : "No car is available at this branch - type the car instead, or set a car back to Available on the Vehicles tab."}

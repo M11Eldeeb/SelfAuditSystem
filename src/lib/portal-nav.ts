@@ -146,6 +146,8 @@ export async function adminNav(user: CurrentUser): Promise<PortalNav> {
     const national = user.managerKind === "national_manager";
     return {
       links: withQueue([...(national ? NATIONAL_LINKS : MANAGER_LINKS), feedback], service.queue),
+      // The bell: courtesy car registration cards (filled right after the page opens).
+      notifications: national ? { count: 0, items: [] } : undefined,
       kpis: national
         ? kpiLinks({ base: "/admin/dashboard", tabs: tabsFor(true, false, true), quality: true, extra: [SUB_DEALER_KPI, ...service.kpis] })
         : kpiLinks({ base: "/admin/dashboard", tabs: tabsFor(true, true), subDealer: true, extra: service.kpis }),

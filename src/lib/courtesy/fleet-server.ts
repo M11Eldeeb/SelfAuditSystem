@@ -22,6 +22,8 @@ export const canManageFleet = (u: CurrentUser) =>
   (!u.viewOnly && (u.role === "officer" || u.queue_role === "manager")) || u.managerKind === "service_manager" || u.role === "service_manager";
 /** Who may change a branch's courtesy car terms: the same people who manage its cars. */
 export const canEditTerms = canManageFleet;
+/** The registration cards (istimara): warranty officers and national managers; everyone else only sees them. */
+export const canEditRegistration = (u: CurrentUser) => u.role === "officer" && (!u.viewOnly || u.managerKind === "national_manager");
 /** Warranty officers and national managers ask a branch to move a car. */
 export const canRequestTransfer = (u: CurrentUser) => u.role === "officer" && (!u.viewOnly || u.managerKind === "national_manager");
 

@@ -51,6 +51,11 @@ export async function getNotifications(
     const cc = await courtesyNotes(user, "advisor");
     return { count: cc.length, items: cc };
   }
+  // A national manager: the courtesy cars' registration cards (a fleet read: only when the bell asks).
+  if (user.role === "national_manager") {
+    const cc = includeTasks ? await courtesyNotes(user, "admin") : [];
+    return { count: cc.length, items: cc };
+  }
   if (user.role !== "officer" && user.role !== "branch_admin") return EMPTY;
 
   const [feedback, tasks, planned, cc] = await Promise.all([

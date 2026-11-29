@@ -5,8 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/gmail";
 import { siteOrigin } from "@/lib/site-origin";
 import { courtesyStaff } from "@/lib/courtesy/agreements-server";
-import { addEvent, canEditTerms, canManageFleet, canRequestTransfer, receptionManagerEmails, transfersTable, vehiclesTable } from "@/lib/courtesy/fleet-server";
-import { CONDITIONS, conditionOf, type Condition, type Vehicle } from "@/lib/courtesy/fleet";
+import { addEvent, canEditRegistration, canEditTerms, canManageFleet, canRequestTransfer, receptionManagerEmails, transfersTable, vehiclesTable } from "@/lib/courtesy/fleet-server";
+import { CONDITIONS, conditionOf, regDate, type Condition, type Vehicle } from "@/lib/courtesy/fleet";
 
 const PATHS = ["/advisor/courtesy-cars", "/admin/courtesy-cars", "/audit/courtesy-cars"];
 const revalidateAll = () => PATHS.forEach((p) => revalidatePath(p, "layout"));
@@ -61,6 +61,30 @@ export async function updateVehicleKm(vehicleId: string, km: number): Promise<{ 
   if (r.v.km != null && k < r.v.km) return { error: `The mileage cannot go down (it was ${r.v.km.toLocaleString("en-US")} km).` };
   await vehiclesTable().update({ km: k, updated_at: new Date().toISOString() }).eq("id", vehicleId);
   await addEvent({ vehicle_id: vehicleId, kind: "km", km: k, body: `Mileage ${k.toLocaleString("en-US")} km`, by: r.user });
+  revalidateAll();
+  return {};
+}
+
+export type RegistrationInput = { expiry: string; serial: string; type: string; year: string; color: string };
+
+/** The car's registration card (istimara): warranty officers and national managers. */
+export async function saveVehicleRegistration(vehicleId: string, input: RegistrationInput): Promise<{ error?: string }> {
+  const s = await courtesyStaff();
+  if (!canEditRegistration(s.user)) return { error: "Only warranty officers and national managers change the registration." };
+  const { data } = await vehiclesTable().select("*").eq("id", vehicleId).maybeSingle();
+  const v = data as Vehicle | null;
+  if (!v) return { error: "Car not found." };
+  const text = (x: unknown, max: number) => String(x ?? "").trim().slice(0, max) || null;
+  const expiry = text(input?.expiry, 10);
+  if (!expiry || !/^20\d{2}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(expiry))) return { error: "Choose the expiry date." };
+  const now = new Date().toISOString();
+  const next = { reg_expiry: expiry, reg_serial: text(input.serial, 30), reg_type: text(input.type, 40), reg_year: text(input.year, 4), reg_color: text(input.color, 30) };
+  if (next.reg_year && !/^\d{4}$/.test(next.reg_year)) return { error: "The model year has 4 digits." };
+  const { error } = await vehiclesTable().update({ ...next, reg_updated_at: now, reg_updated_by: nameOf(s.user), updated_at: now }).eq("id", vehicleId);
+  if (error) return { error: error.message.includes("reg_") ? "Not available yet - the database update (0208) is not applied." : error.message };
+  const was = v.reg_expiry ? regDate(v.reg_expiry) : "not entered";
+  const other = (["reg_serial", "reg_type", "reg_year", "reg_color"] as const).filter((k) => (v[k] ?? null) !== next[k]).map((k) => `${k.slice(4)} ${next[k] ?? "cleared"}`);
+  await addEvent({ vehicle_id: vehicleId, kind: "registration", body: [v.reg_expiry === expiry ? `Valid until ${regDate(expiry)}` : `Expiry: ${was} → ${regDate(expiry)}`, ...other].join(" - "), by: s.user });
   revalidateAll();
   return {};
 }

@@ -11,7 +11,7 @@ import { ID_RE, PHONE_RE, VIN_RE, cleanPlate, digitsOnly, isAdult, type Courtesy
 import { termsTable } from "@/lib/courtesy/terms-server";
 import { agreementsTable, branchAdvisors, courtesyStaff, nextRef, saveFile, type Agreement } from "@/lib/courtesy/agreements-server";
 import { addEvent, receptionManagerEmails, vehicleForPlate, vehiclesTable } from "@/lib/courtesy/fleet-server";
-import { serviceState, type Vehicle } from "@/lib/courtesy/fleet";
+import { plateKey, regWarning, serviceState, type Vehicle } from "@/lib/courtesy/fleet";
 
 const PATHS = ["/advisor/courtesy-cars", "/admin/courtesy-cars", "/audit/courtesy-cars"];
 const revalidateAll = () => PATHS.forEach((p) => revalidatePath(p, "layout"));
@@ -153,10 +153,12 @@ export type HandoverInput = {
   notes: string;
   signature: string; // PNG base64
   photos: string[]; // paths from uploadCourtesyPhoto
+  /** The advisor was told about the car's registration (expired / expires soon) and goes on. */
+  regSeen?: boolean;
 };
 
 /** The advisor hands the car over: the agreement opens. */
-export async function handOverCourtesyCar(id: string, input: HandoverInput): Promise<{ error?: string }> {
+export async function handOverCourtesyCar(id: string, input: HandoverInput): Promise<{ error?: string; confirm?: string }> {
   const r = await editable(id);
   if ("error" in r) return { error: r.error };
   if (r.a.status !== "requested") return { error: "This agreement was already handed over." };
@@ -178,6 +180,13 @@ export async function handOverCourtesyCar(id: string, input: HandoverInput): Pro
     .map((d) => ({ x: Math.round(d.x * 1000) / 1000, y: Math.round(d.y * 1000) / 1000, kind: d.kind, note: d.note ? String(d.note).slice(0, 80) : undefined }));
   const prefix = `${r.a.branch_id}/${r.a.id}/`;
   const photos = (Array.isArray(input.photos) ? input.photos : []).filter((p) => typeof p === "string" && p.startsWith(prefix)).slice(0, 20);
+  // The car's registration card: expired, expiring before the agreement ends, or soon - the advisor confirms first.
+  if (!input.regSeen) {
+    const q = vehiclesTable().select("reg_expiry");
+    const { data: card } = await (input.vehicle.vehicleId ? q.eq("id", input.vehicle.vehicleId) : q.eq("plate_key", plateKey(plate))).maybeSingle();
+    const warn = regWarning((card as { reg_expiry: string | null } | null)?.reg_expiry, expires.toISOString());
+    if (warn) return { confirm: warn.text };
+  }
   try {
     const signature = await saveFile(`${r.a.branch_id}/${r.a.id}`, "advisor-signature.png", Buffer.from(input.signature, "base64"), "image/png");
     const now = new Date().toISOString();

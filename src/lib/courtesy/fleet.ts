@@ -36,7 +36,37 @@ export type Vehicle = {
   service_interval_km: number;
   created_at: string;
   updated_at: string;
+  /** The registration card (istimara), migration 0208. */
+  reg_type?: string | null;
+  reg_year?: string | null;
+  reg_serial?: string | null;
+  reg_color?: string | null;
+  reg_expiry?: string | null; // YYYY-MM-DD
+  reg_updated_at?: string | null;
+  reg_updated_by?: string | null;
 };
+
+export const REG_SOON_DAYS = 60;
+export type RegState = { state: "ok" | "soon" | "expired" | "none"; days: number | null; expiry: string | null };
+/** The registration card: expired after its last day (Saudi time), "soon" within 60 days of it. */
+export function regState(expiry: string | null | undefined, now = Date.now()): RegState {
+  if (!expiry) return { state: "none", days: null, expiry: null };
+  const today = new Date(now + 3 * 3_600_000).toISOString().slice(0, 10);
+  const days = Math.round((Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+  return { state: days < 0 ? "expired" : days <= REG_SOON_DAYS ? "soon" : "ok", days, expiry };
+}
+export const regDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** What to tell the advisor about a car's registration before handing it over until `until` (ISO), or null when all is well. */
+export function regWarning(expiry: string | null | undefined, until: string | null, now = Date.now()): { text: string; bad: boolean } | null {
+  const r = regState(expiry, now);
+  if (!r.expiry) return null;
+  if (r.state === "expired") return { text: `The registration (istimara) of this car expired on ${regDate(r.expiry)}.`, bad: true };
+  const lastDay = until && !Number.isNaN(Date.parse(until)) ? new Date(Date.parse(until) + 3 * 3_600_000).toISOString().slice(0, 10) : null;
+  if (lastDay && lastDay > r.expiry) return { text: `The registration (istimara) of this car expires on ${regDate(r.expiry)}, before the agreement ends.`, bad: true };
+  if (r.state === "soon") return { text: `The registration (istimara) of this car expires on ${regDate(r.expiry)} (${r.days === 0 ? "today" : `in ${r.days} day${r.days === 1 ? "" : "s"}`}).`, bad: false };
+  return null;
+}
 
 export type ServiceState = { state: "ok" | "soon" | "due" | "unknown"; nextKm: number | null; left: number | null };
 /** Service every `interval` km (10,000): due at or past the next service, soon within 1,000 km of it. */
@@ -68,4 +98,5 @@ export const EVENT_LABEL: Record<string, string> = {
   transfer_received: "Received from the other branch",
   transfer_cancelled: "Transfer cancelled",
   note: "Note",
+  registration: "Registration card",
 };

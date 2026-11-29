@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agreementsTable, courtesyStaff, type Agreement } from "@/lib/courtesy/agreements-server";
-import { canManageFleet, canRequestTransfer, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
-import { CONDITIONS, EVENT_LABEL, ON_LOAN, TRANSFER_LABEL, conditionOf, serviceState, type TransferStatus, type Vehicle } from "@/lib/courtesy/fleet";
+import { canEditRegistration, canManageFleet, canRequestTransfer, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
+import { CONDITIONS, EVENT_LABEL, ON_LOAN, TRANSFER_LABEL, conditionOf, regDate, regState, serviceState, type TransferStatus, type Vehicle } from "@/lib/courtesy/fleet";
 import { STATUS_LABEL, nowMs } from "@/lib/courtesy/agreements";
 import { VehicleActions } from "@/components/courtesy/fleet-actions";
 import { SearchBox } from "@/components/courtesy/search-box";
@@ -34,6 +34,20 @@ function ServiceChip({ s }: { s: ReturnType<typeof serviceState> }) {
   );
 }
 
+/** The registration card's expiry: expired, soon (60 days), valid, or not entered. */
+function RegChip({ expiry }: { expiry: string | null | undefined }) {
+  const r = regState(expiry);
+  if (!r.expiry) return <span className="text-xs text-neutral-400">not entered</span>;
+  if (r.state === "ok") return <span className="text-xs whitespace-nowrap text-neutral-600">{regDate(r.expiry)}</span>;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${r.state === "expired" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>
+      {r.state === "expired" ? `! Expired ${regDate(r.expiry)}` : `${regDate(r.expiry)} (${r.days === 0 ? "today" : `${r.days} d`})`}
+    </span>
+  );
+}
+const regDue = (r: Pick<Vehicle, "reg_expiry">) => ["expired", "soon"].includes(regState(r.reg_expiry).state);
+const regForm = (v: Vehicle) => ({ expiry: v.reg_expiry ?? "", serial: v.reg_serial ?? "", type: v.reg_type ?? "", year: v.reg_year ?? "", color: v.reg_color ?? "" });
+
 // ---------------------------------------------------------------- Vehicles
 
 const FILTERS: { id: string; label: string; test: (r: FleetRow) => boolean }[] = [
@@ -45,6 +59,8 @@ const FILTERS: { id: string; label: string; test: (r: FleetRow) => boolean }[] =
   { id: "on_hold", label: "On hold", test: (r) => r.condition === "on_hold" },
   { id: "out_of_service", label: "Out of service", test: (r) => r.condition === "out_of_service" },
   { id: "service", label: "Service due / soon", test: (r) => r.service.state === "due" || r.service.state === "soon" },
+  { id: "registration", label: "Registration expired / soon", test: regDue },
+  { id: "noreg", label: "No registration date", test: (r) => !r.reg_expiry },
   { id: "transfer", label: "Transfers", test: (r) => !!r.transfer },
 ];
 
@@ -57,6 +73,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const manage = canManageFleet(s.user);
   const request = canRequestTransfer(s.user);
+  const editReg = canEditRegistration(s.user);
   return (
     <div className="space-y-3">
       {sync.error && rows.length === 0 && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">The courtesy cars sheet could not be read ({sync.error}). Cars handed over in the portal appear here.</p>}
@@ -69,7 +86,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
         ))}
       </div>
       <div id="cc-fleet" className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-neutral-200/70">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[1000px] text-sm">
           <thead className="bg-neutral-50 text-left text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
             <tr>
               <th className="px-3 py-2">Car</th>
@@ -78,12 +95,13 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
               <th className="px-3 py-2">With / note</th>
               <th className="px-3 py-2">Mileage</th>
               <th className="px-3 py-2">Next service</th>
-              <th className="px-3 py-2">{manage || request ? "Actions" : ""}</th>
+              <th className="px-3 py-2">Registration expiry</th>
+              <th className="px-3 py-2">{manage || request || editReg ? "Actions" : ""}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {shown.map((r) => (
-              <tr key={r.id} data-q={[r.plate, r.model, r.vin, r.branchName, r.loan?.customer_name, r.loan?.ref, conditionOf(r.condition).label, r.loan ? "on loan" : ""].filter(Boolean).join(" ")} className="align-top hover:bg-neutral-50">
+              <tr key={r.id} data-q={[r.plate, r.model, r.vin, r.branchName, r.loan?.customer_name, r.loan?.ref, conditionOf(r.condition).label, r.loan ? "on loan" : "", r.reg_expiry, r.reg_serial].filter(Boolean).join(" ")} className="align-top hover:bg-neutral-50">
                 <td className="px-3 py-2">
                   <Link href={`${base}/vehicle/${r.id}`} className="font-semibold text-brand hover:underline">
                     {r.plate}
@@ -120,15 +138,18 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
                   <ServiceChip s={r.service} />
                 </td>
                 <td className="px-3 py-2">
-                  {(manage || request) && (
-                    <VehicleActions vehicle={{ id: r.id, condition: r.condition, km: r.km, branch_id: r.branch_id }} branches={branches} canManage={manage && (!s.branchId || r.branch_id === s.branchId || r.transfer?.to_branch === s.branchId)} canRequest={request} canNote={false} transfer={r.transfer} myBranchId={s.branchId} compact sheetLoan={r.loan?.source === "sheet"} />
+                  <RegChip expiry={r.reg_expiry} />
+                </td>
+                <td className="px-3 py-2">
+                  {(manage || request || editReg) && (
+                    <VehicleActions vehicle={{ id: r.id, condition: r.condition, km: r.km, branch_id: r.branch_id }} branches={branches} canManage={manage && (!s.branchId || r.branch_id === s.branchId || r.transfer?.to_branch === s.branchId)} canRequest={request} canNote={false} transfer={r.transfer} myBranchId={s.branchId} compact sheetLoan={r.loan?.source === "sheet"} registration={editReg ? regForm(r) : undefined} />
                   )}
                 </td>
               </tr>
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-neutral-500">
                   No car here.
                 </td>
               </tr>
@@ -136,7 +157,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-neutral-500">Cars come from the courtesy cars sheet the first time they are seen; their branch, condition, mileage and service are then kept here. A car out on an agreement of the other application (sheet) shows as on loan too. Service every 10,000 km - &quot;soon&quot; within 1,000 km.</p>
+      <p className="text-xs text-neutral-500">Cars come from the courtesy cars sheet the first time they are seen; their branch, condition, mileage and service are then kept here. A car out on an agreement of the other application (sheet) shows as on loan too. Service every 10,000 km - &quot;soon&quot; within 1,000 km. Registration cards: edited by warranty officers and national managers; &quot;soon&quot; within 60 days.</p>
     </div>
   );
 }
@@ -209,7 +230,38 @@ export async function VehiclePage({ id, base }: { id: string; base: string }) {
       )}
 
       <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
-        <VehicleActions vehicle={{ id: v.id, condition: v.condition, km: v.km, branch_id: v.branch_id }} branches={(branches ?? []).filter((b) => b.id)} canManage={manage} canRequest={canRequestTransfer(s.user)} canNote={s.canEdit || canRequestTransfer(s.user)} transfer={openTransfer} myBranchId={s.branchId} />
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold text-neutral-900">Registration card (istimara)</h2>
+          <RegChip expiry={v.reg_expiry} />
+        </div>
+        {v.reg_expiry ? (
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+            {[
+              ["Expiry", regDate(v.reg_expiry)],
+              ["Serial number", v.reg_serial],
+              ["Type", v.reg_type],
+              ["Model year", v.reg_year],
+              ["Colour", v.reg_color],
+            ].map(([l, x]) => (
+              <div key={l}>
+                <dt className="text-xs text-neutral-500">{l}</dt>
+                <dd className="font-medium text-neutral-900">{x || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-sm text-neutral-500">Not entered yet.</p>
+        )}
+        {v.reg_updated_at && (
+          <p className="mt-2 text-xs text-neutral-400">
+            Updated {fmt(v.reg_updated_at)}
+            {v.reg_updated_by && ` · ${v.reg_updated_by}`}
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
+        <VehicleActions vehicle={{ id: v.id, condition: v.condition, km: v.km, branch_id: v.branch_id }} branches={(branches ?? []).filter((b) => b.id)} canManage={manage} canRequest={canRequestTransfer(s.user)} canNote={s.canEdit || canRequestTransfer(s.user)} transfer={openTransfer} myBranchId={s.branchId} registration={canEditRegistration(s.user) ? regForm(v) : undefined} />
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
@@ -302,6 +354,9 @@ export async function CourtesyDashboard({ base }: { base: string }) {
   const overdue = ags.filter((a) => a.status === "open" && a.expires_at && new Date(a.expires_at).getTime() < now);
   const service = rows.filter((r) => r.service.state === "due" || r.service.state === "soon").sort((a, b) => (a.service.left ?? 0) - (b.service.left ?? 0));
   const transfers = rows.filter((r) => r.transfer);
+  const regs = rows.filter((r) => r.condition !== "out_of_service" && regDue(r)).sort((a, b) => (a.reg_expiry ?? "").localeCompare(b.reg_expiry ?? ""));
+  const regExpired = regs.filter((r) => regState(r.reg_expiry).state === "expired").length;
+  const noReg = rows.filter((r) => !r.reg_expiry).length;
   const closed90 = ags.filter((a) => a.status === "closed" && a.returned_at && a.handed_over_at && new Date(a.returned_at).getTime() > now - 90 * 86_400_000);
   const avgDays = closed90.length ? closed90.reduce((n, a) => n + (new Date(a.returned_at!).getTime() - new Date(a.handed_over_at!).getTime()) / 86_400_000, 0) / closed90.length : null;
   const monthKey = (iso: string) => new Date(new Date(iso).getTime() + 3 * 3_600_000).toISOString().slice(0, 7);
@@ -344,6 +399,7 @@ export async function CourtesyDashboard({ base }: { base: string }) {
         {tile("Not usable", String(rows.filter((r) => !r.loan && ["accident", "maintenance", "on_hold"].includes(r.condition)).length), `${rows.filter((r) => r.condition === "accident").length} accident · ${rows.filter((r) => r.condition === "maintenance").length} maintenance · ${rows.filter((r) => r.condition === "on_hold").length} on hold`, "warn", `${v}maintenance`)}
         {tile("Overdue loans", String(overdue.length), "past the agreement expiry", overdue.length ? "bad" : "good", `${base}?status=open`)}
         {tile("Service due / soon", String(service.length), `${service.filter((r) => r.service.state === "due").length} due now`, service.some((r) => r.service.state === "due") ? "bad" : service.length ? "warn" : "good", `${v}service`)}
+        {tile("Registration expired / soon", String(regs.length), `${regExpired} expired · ${noReg} not entered`, regExpired ? "bad" : regs.length ? "warn" : "good", `${v}registration`)}
         {tile("Loans this month", String(thisMonth), avgDays != null ? `average loan ${avgDays.toFixed(1)} days (90 days)` : undefined)}
         {tile("Transfers open", String(transfers.length), undefined, transfers.length ? "warn" : undefined, `${v}transfer`)}
       </div>
@@ -414,6 +470,20 @@ export async function CourtesyDashboard({ base }: { base: string }) {
               </li>
             ))}
             {service.length === 0 && <li className="py-2 text-neutral-500">✓ None.</li>}
+          </ul>
+        </section>
+        <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
+          <h2 className="font-bold text-neutral-900">Registration expired / within 60 days</h2>
+          <ul className="mt-2 divide-y divide-neutral-100 text-sm">
+            {regs.slice(0, 10).map((r) => (
+              <li key={r.id} className="flex justify-between gap-3 py-1.5">
+                <Link href={`${base}/vehicle/${r.id}`} className="truncate text-brand hover:underline">
+                  {r.plate} {r.model ? `· ${r.model}` : ""} {!s.branchId && r.branchName ? `· ${r.branchName}` : ""}
+                </Link>
+                <RegChip expiry={r.reg_expiry} />
+              </li>
+            ))}
+            {regs.length === 0 && <li className="py-2 text-neutral-500">✓ None.</li>}
           </ul>
         </section>
         <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">

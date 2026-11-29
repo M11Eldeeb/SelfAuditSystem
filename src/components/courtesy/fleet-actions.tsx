@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addVehicleNote, moveTransfer, recordVehicleService, requestVehicleTransfer, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
+import { addVehicleNote, moveTransfer, recordVehicleService, requestVehicleTransfer, saveVehicleRegistration, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
 import { CONDITIONS, type Condition } from "@/lib/courtesy/fleet";
 
-type Mode = null | "condition" | "service" | "km" | "transfer" | "note";
+type Mode = null | "condition" | "service" | "km" | "transfer" | "note" | "registration";
 
 /**
  * What can be done with one car: the reception manager / warranty officer sets its condition, records a service or its
@@ -21,6 +21,7 @@ export function VehicleActions({
   myBranchId,
   compact = false,
   sheetLoan = false,
+  registration,
 }: {
   vehicle: { id: string; condition: Condition; km: number | null; branch_id: string | null };
   branches: { id: string; name: string }[];
@@ -32,6 +33,8 @@ export function VehicleActions({
   compact?: boolean;
   /** On loan only because the old application says so: one click marks it back and available. */
   sheetLoan?: boolean;
+  /** Given when the person may edit the registration card (warranty officer, national manager). */
+  registration?: { expiry: string; serial: string; type: string; year: string; color: string };
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(null);
@@ -40,6 +43,7 @@ export function VehicleActions({
   const [km, setKm] = useState("");
   const [date, setDate] = useState("");
   const [to, setTo] = useState("");
+  const [reg, setReg] = useState(registration ?? { expiry: "", serial: "", type: "", year: "", color: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,6 +111,18 @@ export function VehicleActions({
             Cancel transfer
           </button>
         )}
+        {registration && (
+          <button
+            type="button"
+            className={btn}
+            onClick={() => {
+              setReg(registration);
+              setMode(mode === "registration" ? null : "registration");
+            }}
+          >
+            Registration
+          </button>
+        )}
         {canNote && !compact && (
           <button type="button" className={btn} onClick={() => setMode(mode === "note" ? null : "note")}>
             Add note
@@ -162,6 +178,23 @@ export function VehicleActions({
           <input className={input} placeholder="Reason / instructions for the branch" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="button" disabled={busy || !to} onClick={() => void run(() => requestVehicleTransfer(vehicle.id, to, text))} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
             {busy ? "Sending…" : "Ask the branch to transfer it"}
+          </button>
+        </div>
+      )}
+      {mode === "registration" && (
+        <div className="space-y-2 rounded-lg bg-neutral-50 p-2.5">
+          <label className="block text-xs font-semibold text-neutral-600">
+            Registration (istimara) expiry date
+            <input className={`${input} mt-1 font-normal`} type="date" value={reg.expiry} onChange={(e) => setReg({ ...reg, expiry: e.target.value })} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <input className={input} placeholder="Serial number" aria-label="Serial number" value={reg.serial} onChange={(e) => setReg({ ...reg, serial: e.target.value })} />
+            <input className={input} placeholder="Type (Private)" aria-label="Registration type" value={reg.type} onChange={(e) => setReg({ ...reg, type: e.target.value })} />
+            <input className={input} inputMode="numeric" placeholder="Model year" aria-label="Model year" value={reg.year} onChange={(e) => setReg({ ...reg, year: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
+            <input className={input} placeholder="Colour" aria-label="Colour" value={reg.color} onChange={(e) => setReg({ ...reg, color: e.target.value })} />
+          </div>
+          <button type="button" disabled={busy || !reg.expiry} onClick={() => void run(() => saveVehicleRegistration(vehicle.id, reg))} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+            {busy ? "Saving…" : "Save registration"}
           </button>
         </div>
       )}
