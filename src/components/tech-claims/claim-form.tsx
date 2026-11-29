@@ -14,7 +14,7 @@ import {
   type ClaimFields,
 } from "@/app/actions/tech-claims";
 import { SessionExpired, fmtBytes, uploadToSession } from "./upload";
-import { FAST_BUSY, lastStampMethod, stampPhoto, stampVideo, videoDuration, videoLengthFromFile, videoMeta } from "./stamp";
+import { FAST_BUSY, isShrunkCopy, lastStampMethod, stampPhoto, stampVideo, videoDuration, videoLengthFromFile, videoMeta } from "./stamp";
 import {
   TAB,
   deleteBlob,
@@ -39,6 +39,8 @@ type Existing = { id: string; name: string; mimeType: string; size: number };
 /** Riyadh Al Saleh: three photos every claim needs, one each, in their own boxes (the names go into the file names). */
 const SLOT_LABELS = ["Front view", "Mileage", "VIN"] as const;
 /** A staged file's own name: "[[Front view]].jpg" -> "Front view". */
+/** Follows the counter in the name of a WhatsApp copy sent anyway, e.g. HER-12345_003 - WhatsApp copy.jpg. */
+const COPY_LABEL = "WhatsApp copy";
 const labelFromName = (name: string) => name.match(/^\[\[(.+?)\]\]/)?.[1] ?? null;
 const extOf = (name: string) => name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? "";
 const labelled = (label: string, name: string) => `[[${label}]]${extOf(name) ? `.${extOf(name)}` : ""}`;
@@ -281,6 +283,8 @@ export function TechClaimForm({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Photos that look like WhatsApp copies, waiting for the technician: choose better ones, or send them anyway. */
+  const [copies, setCopies] = useState<{ files: File[]; preview: string[]; slot?: string } | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
@@ -564,7 +568,17 @@ export function TechClaimForm({
       if (f !== typed && f.size <= SNAPSHOT_MAX) held += f.size;
       picked.push(f);
     }
-    for (const f of slot ? picked.slice(0, 1) : picked) {
+    await addPicked(slot ? picked.slice(0, 1) : picked, slot);
+  }
+
+  /** `copiesOk`: the technician has no better photo - the WhatsApp copies are sent, named as such for the warranty admin. */
+  async function addPicked(picked: File[], slot?: string, copiesOk = false) {
+    const copiesFound: File[] = [];
+    for (const f of picked) {
+      if (!copiesOk && f.type.startsWith("image/") && (await isShrunkCopy(f))) {
+        copiesFound.push(f);
+        continue;
+      }
       // A photo box takes one photo: a new one replaces the one it had.
       if (slot && !f.type.startsWith("image/")) {
         setError(t.errType(f.name));
@@ -588,7 +602,8 @@ export function TechClaimForm({
       }
       const key = `f${++seq.current}`;
       sources.current.set(key, f);
-      if (slot) labels.current.set(key, slot);
+      const label = slot ?? (copiesOk ? COPY_LABEL : undefined);
+      if (label) labels.current.set(key, label);
       let hint: string | undefined;
       if (f.type.startsWith("video/")) {
         const info = await videoMeta(f).catch(() => null);
@@ -612,10 +627,17 @@ export function TechClaimForm({
           pct: 0,
           preview,
           hint,
-          label: slot,
+          label,
         },
       ]);
       process(key);
+    }
+    if (copiesFound.length) {
+      const preview = copiesFound.map((f) => URL.createObjectURL(f));
+      preview.forEach((u) => previews.current.add(u));
+      // Photos picked twice in a row: all of them are asked about (a photo box takes one only).
+      setCopies((cur) => (cur && !slot && !cur.slot ? { files: [...cur.files, ...copiesFound], preview: [...cur.preview, ...preview] } : { files: copiesFound, preview, slot }));
+      void reportUploadProblem({ name: copiesFound[0].name, type: copiesFound[0].type, size: copiesFound[0].size, message: `copy: ${copiesFound.length} photo(s) look like WhatsApp copies - the technician was asked for better ones` });
     }
   }
 
@@ -1206,6 +1228,37 @@ export function TechClaimForm({
       </div>
 
       {viewing && <Viewer file={viewing} onClose={() => setViewing(null)} />}
+      {copies && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="copies-title">
+          <div className="max-h-[90vh] w-full max-w-md space-y-4 overflow-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <h2 id="copies-title" className="text-base font-semibold text-neutral-900">
+              {t.copiesTitle(copies.files.length)}
+            </h2>
+            <p className="text-sm text-neutral-600">{t.copiesText}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {copies.preview.map((u) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={u} src={u} alt="" className="aspect-square w-full rounded-lg object-cover" />
+              ))}
+            </div>
+            <div className="space-y-2">
+              <button type="button" onClick={() => setCopies(null)} className="w-full rounded-xl bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark">
+                {t.copiesReplace}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCopies(null);
+                  void addPicked(copies.files, copies.slot, true);
+                }}
+                className="w-full rounded-xl bg-neutral-900/[0.06] px-4 py-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-900/[0.1]"
+              >
+                {t.copiesAnyway}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {busy && pending.length > 0 && (
         <div className="space-y-2 rounded-xl bg-neutral-100 p-4 text-sm text-neutral-800">

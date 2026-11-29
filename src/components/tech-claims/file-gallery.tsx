@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Glyph } from "@/components/ui/glyph";
 import { fmtBytes } from "./upload";
 
@@ -61,12 +61,7 @@ function Preview({ files, index, onIndex, onClose, base }: { files: GalleryFile[
         </div>
         <div className="min-h-0 flex-1 bg-neutral-100">
           {k === "pdf" && <iframe key={f.id} src={fileUrl(f.id)} title={f.name} className="h-full w-full" />}
-          {k === "image" && (
-            <div className="flex h-full items-center justify-center p-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img key={f.id} src={fileUrl(f.id)} alt={f.name} className="max-h-full max-w-full object-contain" />
-            </div>
-          )}
+          {k === "image" && <ImageView key={f.id} src={fileUrl(f.id)} alt={f.name} />}
           {k === "video" && <VideoView key={f.id} src={fileUrl(f.id)} download={fileUrl(f.id, true)} />}
           {k === "none" && (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-neutral-600">
@@ -78,6 +73,45 @@ function Preview({ files, index, onIndex, onClose, base }: { files: GalleryFile[
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A photo in the preview: fitted to the window; a click zooms in on that point (2.5 times, scroll to move), another zooms out. */
+function ImageView({ src, alt }: { src: string; alt: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const b = box.current;
+    if (!b || !at) return;
+    b.scrollLeft = at.x * at.w - b.clientWidth / 2;
+    b.scrollTop = at.y * at.h - b.clientHeight / 2;
+  }, [at]);
+  // Without a pointer (keyboard) the zoom goes to the middle.
+  const toggle = (img: HTMLElement, point?: { x: number; y: number }) => {
+    if (at) return setAt(null);
+    const r = img.getBoundingClientRect();
+    setAt({ x: point ? (point.x - r.left) / r.width : 0.5, y: point ? (point.y - r.top) / r.height : 0.5, w: r.width * 2.5, h: r.height * 2.5 });
+  };
+  return (
+    <div ref={box} className={`flex h-full w-full p-4 ${at ? "overflow-auto" : "items-center justify-center overflow-hidden"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        role="button"
+        tabIndex={0}
+        aria-label={`${alt} - ${at ? "zoom out" : "zoom in"}`}
+        aria-pressed={!!at}
+        onClick={(e) => toggle(e.currentTarget, { x: e.clientX, y: e.clientY })}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          toggle(e.currentTarget);
+        }}
+        style={at ? { width: at.w, height: at.h } : undefined}
+        className={at ? "m-auto block max-w-none shrink-0 cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain"}
+      />
     </div>
   );
 }

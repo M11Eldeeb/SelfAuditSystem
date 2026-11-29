@@ -151,7 +151,38 @@ function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, lines: s
 
 const baseName = (n: string) => n.replace(/\.[^.]+$/, "");
 
-/** A photo with the stamp, as JPEG (longest side up to 1600 px, as WhatsApp sends - about 300 KB, quick to send). */
+/**
+ * Photo sizes, best first: many pixels and stronger compression keep small numbers readable in far fewer bytes than few
+ * pixels and light compression. The first one within the byte limit is sent; the last one is sent whatever its size.
+ */
+const PHOTO_STEPS = [
+  { side: 2560, quality: 0.7 },
+  { side: 2560, quality: 0.6 },
+  { side: 2048, quality: 0.62 },
+];
+const PHOTO_BYTES = 450_000;
+/** On a phone that sends slowly (under 60 KB a second). */
+const PHOTO_BYTES_SLOW = 300_000;
+/** A photo already this small is compressed only lightly: it has no detail to spare. */
+const SMALL_PHOTO = 1700;
+
+/** True when the photo looks like a copy WhatsApp (or another app) shrank: small, and WhatsApp's name or no camera data in the file. */
+export async function isShrunkCopy(file: File): Promise<boolean> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const longest = Math.max(bitmap.width, bitmap.height);
+    bitmap.close();
+    if (longest > SMALL_PHOTO) return false;
+    if (/-WA\d{3,}|whatsapp/i.test(file.name)) return true;
+    const exifr = (await import("exifr")).default;
+    const tags = (await exifr.parse(file, { pick: ["Make", "Model", "DateTimeOriginal"] }).catch(() => null)) as Record<string, unknown> | null | undefined;
+    return !(tags?.Make || tags?.Model || tags?.DateTimeOriginal);
+  } catch {
+    return false; // cannot be told: not held up
+  }
+}
+
+/** A photo with the stamp, as JPEG: up to 2560 px so part numbers and labels can be read, about 400 KB so it is quick to send. */
 export async function stampPhoto(file: File, who: string, at?: Date): Promise<File> {
   const when = at ?? (await takenAt(file, "photo"));
   let bitmap: ImageBitmap;
@@ -160,15 +191,28 @@ export async function stampPhoto(file: File, who: string, at?: Date): Promise<Fi
   } catch {
     throw new Error(`"${file.name}" cannot be opened on this phone - take the photo with the "Take photo" button.`);
   }
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const longest = Math.max(bitmap.width, bitmap.height);
+  const speed = uplinkBytesPerSec();
+  const limit = speed && speed < 60_000 ? PHOTO_BYTES_SLOW : PHOTO_BYTES;
+  const steps = longest <= SMALL_PHOTO ? [{ side: SMALL_PHOTO, quality: 0.85 }] : PHOTO_STEPS;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
   const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  let drawn = 0;
+  let blob: Blob | null = null;
+  for (const step of steps) {
+    if (step.side !== drawn) {
+      const scale = Math.min(1, step.side / longest);
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      drawStamp(ctx, canvas.width, canvas.height, [fmt(when), who]);
+      drawn = step.side;
+    }
+    blob = (await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", step.quality))) ?? blob;
+    if (blob && blob.size <= limit) break;
+  }
   bitmap.close();
-  drawStamp(ctx, canvas.width, canvas.height, [fmt(when), who]);
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.82));
   if (!blob) throw new Error(`Could not stamp "${file.name}".`);
   return new File([blob], `${baseName(file.name)}_stamped.jpg`, { type: "image/jpeg", lastModified: when.getTime() });
 }
