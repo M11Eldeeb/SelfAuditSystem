@@ -206,7 +206,7 @@ export async function updateUser(_prev: ActionState, formData: FormData): Promis
       branch_id: EDIT_WORKSHOP_ROLES.includes(role) || (role === "queue_user" && branchId) ? branchId : null,
       // View-all (read the officer pages) is for people who are not officers.
       view_all: role === "officer" ? false : viewAll,
-      // Courtesy cars (hand over / take back) for someone who is not a service advisor; needs a branch.
+      // Courtesy cars: hand over / take back for someone who is not a service advisor; the cars' status for an advisor. Needs a branch.
       courtesy_access: courtesyAccess,
       // Technician claims for someone who is not a technician (his own branch).
       tech_submit: role !== "technician" && techSubmit,

@@ -15,6 +15,7 @@ export function VehicleActions({
   vehicle,
   branches,
   canManage,
+  canStatus = canManage,
   canRequest,
   canNote,
   transfer,
@@ -26,6 +27,8 @@ export function VehicleActions({
   vehicle: { id: string; condition: Condition; km: number | null; branch_id: string | null };
   branches: { id: string; name: string }[];
   canManage: boolean;
+  /** Sets the condition (and "It's back"); by default whoever manages the car. */
+  canStatus?: boolean;
   canRequest: boolean;
   canNote: boolean;
   transfer: { id: string; status: string; from_branch: string; to_branch: string } | null;
@@ -65,7 +68,7 @@ export function VehicleActions({
   return (
     <div className={compact ? "space-y-2" : "space-y-3"}>
       <div className="flex flex-wrap gap-1.5">
-        {canManage && sheetLoan && (
+        {canStatus && sheetLoan && (
           <button
             type="button"
             disabled={busy}
@@ -78,11 +81,13 @@ export function VehicleActions({
             It’s back – mark available
           </button>
         )}
+        {canStatus && (
+          <button type="button" className={btn} onClick={() => setMode(mode === "condition" ? null : "condition")}>
+            Condition
+          </button>
+        )}
         {canManage && (
           <>
-            <button type="button" className={btn} onClick={() => setMode(mode === "condition" ? null : "condition")}>
-              Condition
-            </button>
             <button type="button" className={btn} onClick={() => setMode(mode === "service" ? null : "service")}>
               Record service
             </button>

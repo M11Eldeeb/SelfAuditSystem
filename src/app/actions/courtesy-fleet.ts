@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/gmail";
 import { siteOrigin } from "@/lib/site-origin";
 import { courtesyStaff } from "@/lib/courtesy/agreements-server";
-import { addEvent, canEditRegistration, canEditTerms, canManageFleet, canRequestTransfer, receptionManagerEmails, transfersTable, vehiclesTable } from "@/lib/courtesy/fleet-server";
+import { addEvent, canEditRegistration, canEditTerms, canManageFleet, canRequestTransfer, canSetCondition, receptionManagerEmails, transfersTable, vehiclesTable } from "@/lib/courtesy/fleet-server";
 import { CONDITIONS, conditionOf, regDate, type Condition, type Vehicle } from "@/lib/courtesy/fleet";
 
 const PATHS = ["/advisor/courtesy-cars", "/admin/courtesy-cars", "/audit/courtesy-cars"];
@@ -13,9 +13,9 @@ const revalidateAll = () => PATHS.forEach((p) => revalidatePath(p, "layout"));
 const nameOf = (u: { full_name: string | null; email: string }) => u.full_name ?? u.email;
 
 /** The car, if the signed-in person may manage it (his branch's reception manager, or a warranty officer). */
-async function manageable(vehicleId: string) {
+async function manageable(vehicleId: string, may = canManageFleet) {
   const s = await courtesyStaff();
-  if (!canManageFleet(s.user)) return { error: "Only the service manager, the reception manager or a warranty officer can change the car." as const };
+  if (!may(s.user)) return { error: "Only the service manager, the reception manager or a warranty officer can change the car." as const };
   const { data } = await vehiclesTable().select("*").eq("id", vehicleId).maybeSingle();
   const v = data as Vehicle | null;
   if (!v || (s.branchId && v.branch_id !== s.branchId)) return { error: "Car not found." as const };
@@ -24,7 +24,7 @@ async function manageable(vehicleId: string) {
 
 /** Available, accident, maintenance, on hold, out of service - with a note. */
 export async function setVehicleCondition(vehicleId: string, condition: Condition, note: string): Promise<{ error?: string }> {
-  const r = await manageable(vehicleId);
+  const r = await manageable(vehicleId, canSetCondition);
   if ("error" in r) return { error: r.error };
   if (!CONDITIONS.some((c) => c.id === condition)) return { error: "Choose a condition." };
   const text = String(note ?? "").trim().slice(0, 500);

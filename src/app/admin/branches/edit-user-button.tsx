@@ -152,7 +152,7 @@ export function EditUserButton({
                 )}
               </label>
             )}
-            {!["officer", "service_advisor", "queue_user", "branch_admin", "service_manager"].includes(role) && (
+            {!["officer", "branch_admin", "service_manager"].includes(role) && (
               <label className="flex items-start gap-2 text-xs text-neutral-700">
                 <input
                   type="checkbox"
@@ -161,8 +161,9 @@ export function EditUserButton({
                   className="mt-0.5 accent-[#c4121a]"
                 />
                 <span>
-                  Courtesy cars – may hand cars over and take them back in his
-                  branch (not shown to customers as a service advisor)
+                  {role === "service_advisor" || role === "queue_user"
+                    ? "Courtesy cars – this service advisor may also set the status of the branch's cars (It's back - mark available, maintenance ...)"
+                    : "Courtesy cars – may hand cars over and take them back in his branch (not shown to customers as a service advisor)"}
                 </span>
               </label>
             )}

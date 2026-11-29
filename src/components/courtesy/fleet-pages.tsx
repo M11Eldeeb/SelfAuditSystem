@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agreementsTable, courtesyStaff, type Agreement } from "@/lib/courtesy/agreements-server";
-import { canEditRegistration, canManageFleet, canRequestTransfer, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
+import { canEditRegistration, canManageFleet, canRequestTransfer, canSetCondition, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
 import { CONDITIONS, EVENT_LABEL, ON_LOAN, TRANSFER_LABEL, conditionOf, regDate, regState, serviceState, type TransferStatus, type Vehicle } from "@/lib/courtesy/fleet";
 import { STATUS_LABEL, nowMs } from "@/lib/courtesy/agreements";
 import { VehicleActions } from "@/components/courtesy/fleet-actions";
@@ -72,6 +72,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
   const shown = rows.filter(f.test);
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const manage = canManageFleet(s.user);
+  const status = canSetCondition(s.user);
   const request = canRequestTransfer(s.user);
   const editReg = canEditRegistration(s.user);
   return (
@@ -96,7 +97,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
               <th className="px-3 py-2">Mileage</th>
               <th className="px-3 py-2">Next service</th>
               <th className="px-3 py-2">Registration expiry</th>
-              <th className="px-3 py-2">{manage || request || editReg ? "Actions" : ""}</th>
+              <th className="px-3 py-2">{status || request || editReg ? "Actions" : ""}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
@@ -141,8 +142,8 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
                   <RegChip expiry={r.reg_expiry} />
                 </td>
                 <td className="px-3 py-2">
-                  {(manage || request || editReg) && (
-                    <VehicleActions vehicle={{ id: r.id, condition: r.condition, km: r.km, branch_id: r.branch_id }} branches={branches} canManage={manage && (!s.branchId || r.branch_id === s.branchId || r.transfer?.to_branch === s.branchId)} canRequest={request} canNote={false} transfer={r.transfer} myBranchId={s.branchId} compact sheetLoan={r.loan?.source === "sheet"} registration={editReg ? regForm(r) : undefined} />
+                  {(status || request || editReg) && (
+                    <VehicleActions vehicle={{ id: r.id, condition: r.condition, km: r.km, branch_id: r.branch_id }} branches={branches} canManage={manage && (!s.branchId || r.branch_id === s.branchId || r.transfer?.to_branch === s.branchId)} canStatus={status && (!s.branchId || r.branch_id === s.branchId)} canRequest={request} canNote={false} transfer={r.transfer} myBranchId={s.branchId} compact sheetLoan={r.loan?.source === "sheet"} registration={editReg ? regForm(r) : undefined} />
                   )}
                 </td>
               </tr>
@@ -185,6 +186,7 @@ export async function VehiclePage({ id, base }: { id: string; base: string }) {
   const driven = ags.reduce((n, a) => n + (a.mileage_in != null && a.mileage_out != null ? a.mileage_in - a.mileage_out : 0), 0);
   const loanDays = ags.reduce((n, a) => n + (a.handed_over_at ? ((a.returned_at ? new Date(a.returned_at).getTime() : nowMs()) - new Date(a.handed_over_at).getTime()) / 86_400_000 : 0), 0);
   const manage = canManageFleet(s.user) && (!s.branchId || v.branch_id === s.branchId || openTransfer?.to_branch === s.branchId);
+  const status = canSetCondition(s.user) && (!s.branchId || v.branch_id === s.branchId);
   const evs = (events ?? []) as { id: string; kind: string; body: string | null; km: number | null; agreement_id: string | null; from_branch: string | null; to_branch: string | null; by_name: string | null; created_at: string }[];
 
   return (
@@ -261,7 +263,7 @@ export async function VehiclePage({ id, base }: { id: string; base: string }) {
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
-        <VehicleActions vehicle={{ id: v.id, condition: v.condition, km: v.km, branch_id: v.branch_id }} branches={(branches ?? []).filter((b) => b.id)} canManage={manage} canRequest={canRequestTransfer(s.user)} canNote={s.canEdit || canRequestTransfer(s.user)} transfer={openTransfer} myBranchId={s.branchId} registration={canEditRegistration(s.user) ? regForm(v) : undefined} />
+        <VehicleActions vehicle={{ id: v.id, condition: v.condition, km: v.km, branch_id: v.branch_id }} branches={(branches ?? []).filter((b) => b.id)} canManage={manage} canStatus={status} canRequest={canRequestTransfer(s.user)} canNote={s.canEdit || canRequestTransfer(s.user)} transfer={openTransfer} myBranchId={s.branchId} registration={canEditRegistration(s.user) ? regForm(v) : undefined} />
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
