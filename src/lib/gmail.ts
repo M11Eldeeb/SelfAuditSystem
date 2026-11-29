@@ -51,7 +51,9 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
     cache: "no-store",
   });
   const json = (await res.json().catch(() => ({}))) as TokenResponse;
-  if (!res.ok || !json.access_token) throw new MailError(json.error_description ?? json.error ?? `Google rejected the request (${res.status}).`);
+  // Google sends the code "invalid_grant" with its own wording beside it; the callers check for the code.
+  const expired = json.error === "invalid_grant" && body.grant_type === "refresh_token";
+  if (!res.ok || !json.access_token) throw new MailError((expired ? "invalid_grant" : json.error_description ?? json.error) ?? `Google rejected the request (${res.status}).`);
   return json as TokenResponse & { access_token: string };
 }
 

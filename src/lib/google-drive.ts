@@ -82,8 +82,10 @@ async function tokenRequest(body: Record<string, string>) {
     error?: string;
     error_description?: string;
   };
+  // Google sends the code "invalid_grant" with its own wording beside it; the callers check for the code.
+  const expired = json.error === "invalid_grant" && body.grant_type === "refresh_token";
   if (!res.ok || !json.access_token) {
-    throw new DriveError(json.error_description ?? json.error ?? `Google rejected the request (${res.status}).`, res.status);
+    throw new DriveError((expired ? "invalid_grant" : json.error_description ?? json.error) ?? `Google rejected the request (${res.status}).`, res.status);
   }
   return json as Required<Pick<typeof json, "access_token">> & typeof json;
 }
