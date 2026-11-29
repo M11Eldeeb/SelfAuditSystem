@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { siteOrigin } from "@/lib/site-origin";
+import { isReceptionManager } from "@/lib/reception";
 import { COURTESY_BUCKET, agreementsTable, availableCars, courtesyStaff, type Agreement } from "@/lib/courtesy/agreements-server";
 import { STATUS_LABEL, fuelLabel, nowMs, type AgreementStatus } from "@/lib/courtesy/agreements";
 import { SearchBox } from "@/components/courtesy/search-box";
@@ -40,7 +41,8 @@ export async function CourtesyCarsPage({ base, tab, status, f, branch, view }: {
       </div>
     );
   const s = await courtesyStaff();
-  const advisor = s.user.role === "service_advisor" || (s.user.role === "queue_user" && s.user.queue_role !== "manager");
+  // The reception manager starts with the whole branch, like the officer; an advisor with their own customers.
+  const advisor = (s.user.role === "service_advisor" || s.user.role === "queue_user") && !isReceptionManager(s.user);
   const current = tab === "vehicles" || tab === "dashboard" || tab === "agreements" || tab === "terms" ? tab : advisor ? "agreements" : "dashboard";
   const tabs = (
     <nav className="flex gap-0.5 rounded-[12px] bg-[#e9e9ec] p-[3px]" aria-label="Courtesy cars">

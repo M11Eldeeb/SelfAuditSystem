@@ -9,6 +9,12 @@ import { requireAnyRole, type CurrentUser } from "@/lib/auth";
  */
 export const isReception = (u: Pick<CurrentUser, "role" | "queue_role">) => u.role === "queue_user" && (u.queue_role === "advisor" || u.queue_role === "manager");
 
+/**
+ * The reception manager / supervisor of a branch (queue manager on the account), whether the account's role is "Customer queue
+ * only" or "Service advisor": sees and does everything of the branch's service advisors, not only what is in their own name.
+ */
+export const isReceptionManager = (u: Pick<CurrentUser, "role" | "queue_role" | "branch_id">) => (u.role === "queue_user" || u.role === "service_advisor") && u.queue_role === "manager" && !!u.branch_id;
+
 /** A service advisor page: the service advisor, or the reception team. */
 export async function requireAdvisorArea(): Promise<CurrentUser> {
   const user = await requireAnyRole(["service_advisor", "queue_user"]);

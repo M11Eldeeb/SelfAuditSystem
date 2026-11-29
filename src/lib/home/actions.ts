@@ -2,10 +2,11 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { agreementsTable } from "@/lib/courtesy/agreements-server";
 import { getTasks, type TaskKind } from "@/lib/tasks";
 import { inquiriesBadge } from "@/lib/technical-inquiries-server";
 import { isLate, type InquiryStatus } from "@/lib/technical-inquiries";
-import { sameAdvisor } from "@/lib/reception";
+import { isReceptionManager, sameAdvisor } from "@/lib/reception";
 
 /** One line of the Home page's "Needs your action": what waits for this person, how many, and where to do it. */
 export type HomeAction = { key: string; label: string; count: number; href: string };
@@ -77,6 +78,17 @@ async function queueActions(user: CurrentUser): Promise<HomeAction[]> {
   return [{ key: "queue-waiting", label: "Customers waiting now", count: count ?? 0, href: "/queue" }];
 }
 
+/** The branch's courtesy cars, whoever the advisor is: customers waiting for one, and loans past their expiry. */
+async function courtesyActions(user: CurrentUser): Promise<HomeAction[]> {
+  const { data } = await agreementsTable().select("status, expires_at").eq("branch_id", user.branch_id ?? NONE).in("status", ["requested", "open"]).limit(2000);
+  const rows = (data ?? []) as { status: string; expires_at: string | null }[];
+  const now = new Date().toISOString();
+  return [
+    { key: "cc-waiting", label: "Customers waiting for a courtesy car", count: rows.filter((r) => r.status === "requested").length, href: "/advisor/courtesy-cars?tab=agreements&status=all" },
+    { key: "cc-late", label: "Courtesy cars overdue in my branch", count: rows.filter((r) => r.status === "open" && r.expires_at && new Date(r.expires_at).toISOString() < now).length, href: "/advisor/courtesy-cars?tab=agreements&status=all" },
+  ];
+}
+
 /** What waits for this person, by role (a source that fails is left out, never the page). Items with nothing waiting are kept, shown quieter. */
 export async function homeActionsFor(user: CurrentUser, area: string): Promise<HomeAction[]> {
   const all = async (...parts: Promise<HomeAction[]>[]) => (await Promise.all(parts.map((p) => p.catch(() => [] as HomeAction[])))).flat();
@@ -86,6 +98,7 @@ export async function homeActionsFor(user: CurrentUser, area: string): Promise<H
   if (area === "workshop") return all(inquiryAction(user, "/workshop/technical-inquiries", "Inquiries waiting for the workshop"));
   if (area === "reviewer") return all(techClaimsToReview(user.branch_id ?? NONE, "/reviewer/technician-claims"));
   if (area === "qc") return all(qcActions(user));
+  if ((area === "queue" || area === "advisor") && isReceptionManager(user)) return all(queueActions(user), complaintActions(user, "/advisor/complaints", false), courtesyActions(user));
   if (area === "queue") return all(queueActions(user));
   if (area === "advisor") return all(complaintActions(user, "/advisor/complaints", true));
   if (area === "analyst") return [];

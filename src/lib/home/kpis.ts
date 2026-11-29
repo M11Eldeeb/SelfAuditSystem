@@ -6,7 +6,7 @@ import { msiScopeFor } from "@/lib/msi/scope";
 import { correctAdvisors } from "@/lib/msi/corrections";
 import { durationText, isLate, type InquiryStatus } from "@/lib/technical-inquiries";
 import type { AdvisorRow, SalesRow } from "@/lib/msi/parse";
-import { sameAdvisor } from "@/lib/reception";
+import { isReceptionManager, sameAdvisor } from "@/lib/reception";
 
 /** One figure on the Home page's "My numbers" widget. */
 export type HomeKpi = { label: string; value: string; note?: string; href?: string; tone?: "good" | "bad" };
@@ -110,12 +110,24 @@ async function advisorKpis(user: CurrentUser): Promise<HomeKpi[]> {
   ];
 }
 
+/** The reception manager: the branch's service advisors together in the latest Major Service Indicators report. */
+async function advisorTeamKpis(user: CurrentUser): Promise<HomeKpi[]> {
+  const scope = await msiScopeFor(user);
+  if (!scope || scope.all) return [];
+  const { data } = await createAdminClient().from("self_audit_msi_reports").select("report_date, advisors").order("report_date", { ascending: false }).limit(1).maybeSingle();
+  const team = correctAdvisors(data?.advisors as AdvisorRow[] | null).filter((a) => a.kind === "advisor" && a.branch.toUpperCase().startsWith(scope.code) && ((a.achievement.total ?? 0) !== 0 || (a.target.total ?? 0) !== 0));
+  if (!team.length) return [];
+  const sold = team.reduce((n, a) => n + (a.achievement.total ?? 0), 0);
+  const target = team.reduce((n, a) => n + (a.target.total ?? 0), 0);
+  return [{ label: "Sold by my advisors this month", value: sar(sold), note: `${team.length} advisors${target ? ` · target ${sar(target)} · ${Math.round((sold / target) * 100)}% reached` : ""}`, href: "/advisor/msi" }];
+}
+
 /** Complaints in the advisor's name (his branch's file, his first and last name): the open ones first. */
-async function complaintKpis(user: CurrentUser): Promise<HomeKpi[]> {
+async function complaintKpis(user: CurrentUser, wholeBranch = false): Promise<HomeKpi[]> {
   const { data } = await createAdminClient().from("self_audit_complaints").select("service_advisor, resolved_on").eq("branch_id", user.branch_id ?? NONE).limit(5000);
-  const mine = (data ?? []).filter((r) => sameAdvisor(r.service_advisor, user));
+  const mine = (data ?? []).filter((r) => wholeBranch || sameAdvisor(r.service_advisor, user));
   const open = mine.filter((r) => !r.resolved_on).length;
-  return [{ label: "Complaints in my name", value: String(open), note: open ? `Open now · ${mine.length} in total` : mine.length ? `None open · ${mine.length} in total` : "None - keep it up!", tone: open ? "bad" : "good", href: "/advisor/complaints" }];
+  return [{ label: wholeBranch ? "Complaints in my branch" : "Complaints in my name", value: String(open), note: open ? `Open now · ${mine.length} in total` : mine.length ? `None open · ${mine.length} in total` : "None - keep it up!", tone: open ? "bad" : "good", href: "/advisor/complaints" }];
 }
 
 /**
@@ -170,6 +182,7 @@ export async function homeKpisFor(user: CurrentUser, area: string): Promise<Home
   if (area === "workshop") return { title: "My workshop", items: await all(inquiryKpis("/workshop/technical-inquiries")) };
   if (area === "reviewer") return { title: "Technician claims", items: await all(techClaimsKpis(user.branch_id ?? NONE, "/reviewer/technician-claims")) };
   if (area === "qc") return { title: "Quality control", items: await all(qcKpis(user)) };
+  if ((area === "queue" || area === "advisor") && isReceptionManager(user)) return { title: "My branch", items: await all(queueKpis(user), advisorTeamKpis(user), revenueKpis(user, "/advisor/msi"), complaintKpis(user, true)) };
   if (area === "queue") return { title: "Customer queue", items: await all(queueKpis(user)) };
   if (area === "advisor") return { title: "My numbers and my branch", items: await all(advisorKpis(user), revenueKpis(user, "/advisor/msi"), complaintKpis(user)) };
   if (area === "analyst") return { title: "Warranty", items: await all(claimsKpis(null, "/analyst/sub-dealer")) };
