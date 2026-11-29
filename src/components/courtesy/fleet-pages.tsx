@@ -50,7 +50,7 @@ const regForm = (v: Vehicle) => ({ expiry: v.reg_expiry ?? "", serial: v.reg_ser
 
 // ---------------------------------------------------------------- Vehicles
 
-const FILTERS: { id: string; label: string; test: (r: FleetRow) => boolean }[] = [
+export const FLEET_FILTERS: { id: string; label: string; test: (r: FleetRow) => boolean }[] = [
   { id: "", label: "All", test: () => true },
   { id: "on_loan", label: "On loan", test: (r) => !!r.loan },
   { id: "available", label: "Available", test: (r) => !r.loan && r.condition === "available" },
@@ -68,7 +68,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
   const s = await courtesyStaff();
   const sync = await syncFleet();
   const { rows, branches } = await loadFleet(s.branchId);
-  const f = FILTERS.find((x) => x.id === (filter ?? "")) ?? FILTERS[0];
+  const f = FLEET_FILTERS.find((x) => x.id === (filter ?? "")) ?? FLEET_FILTERS[0];
   const shown = rows.filter(f.test);
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const manage = canManageFleet(s.user);
@@ -78,9 +78,18 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
   return (
     <div className="space-y-3">
       {sync.error && rows.length === 0 && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">The courtesy cars sheet could not be read ({sync.error}). Cars handed over in the portal appear here.</p>}
-      <SearchBox target="cc-fleet" placeholder="Search plate, model, VIN, customer or branch" />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchBox target="cc-fleet" placeholder="Search plate, model, VIN, customer or branch" />
+        </div>
+        {(manage || request) && (
+          <a href={`/api/courtesy/vehicles/excel${f.id ? `?f=${f.id}` : ""}`} className="rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-800 shadow-sm hover:bg-neutral-50">
+            ↓ Export to Excel ({shown.length})
+          </a>
+        )}
+      </div>
       <div className="flex flex-wrap gap-1.5">
-        {FILTERS.map((x) => (
+        {FLEET_FILTERS.map((x) => (
           <Link key={x.id} href={`${base}?tab=vehicles${x.id ? `&f=${x.id}` : ""}`} className={`rounded-full px-3 py-1 text-[13px] font-semibold ring-1 ${x.id === f.id ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-800 ring-black/10 hover:bg-neutral-50"}`}>
             {x.label} ({rows.filter(x.test).length})
           </Link>
