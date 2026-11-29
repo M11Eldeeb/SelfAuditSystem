@@ -64,7 +64,7 @@ function settingsLinksFor(user: CurrentUser): NavLink[] {
     ? [
         { href: "/admin/branches", label: "Branches & Users" },
         { href: "/admin/emails", label: "Email settings" },
-        ...(user.viewOnly ? [] : [{ href: "/admin/activity", label: "User activity" }]),
+        ...(user.viewOnly ? [] : [{ href: "/admin/activity", label: "User activity" }, { href: "/admin/view-as", label: "View as another role" }]),
       ]
     : [{ href: "/account/password", label: "Change password" }];
 }

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { currentView } from "@/lib/view-as";
 import type { Database, UserRole } from "@/lib/supabase/types";
 
 /**
@@ -14,7 +15,7 @@ import type { Database, UserRole } from "@/lib/supabase/types";
  * slimmer manager view of the dashboard and the menu; the national manager (every branch) gets the officer's dashboard
  * with a shorter menu.
  */
-export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"] & { viewOnly?: boolean; managerKind?: "manager" | "service_manager" | "national_manager" };
+export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"] & { viewOnly?: boolean; managerKind?: "manager" | "service_manager" | "national_manager"; viewedBy?: { id: string; name: string } };
 
 /**
  * Returns the signed-in user's app profile (role, branch), or null if not
@@ -25,6 +26,10 @@ export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"
  * plus a profile lookup) twice back-to-back on every Save & Next.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  // A warranty officer viewing as another account: that account (the officer's own session stays as it is).
+  const view = await currentView();
+  if (view) return { ...view.target, must_change_password: false, viewedBy: { id: view.officer.id, name: view.officer.full_name || view.officer.email } };
+
   const supabase = await createClient();
   // The token's signature and expiry are checked here without a call to the auth server (the proxy has just refreshed it).
   const { data: claimsData } = await supabase.auth.getClaims();

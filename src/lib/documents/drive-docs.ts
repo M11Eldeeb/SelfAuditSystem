@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refuseWhileViewing } from "@/lib/view-as";
 import { refreshGoogleAccessToken } from "@/lib/gmail";
 
 /**
@@ -49,6 +50,7 @@ async function token(): Promise<string> {
 
 export async function docsFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const t = await token();
+  await refuseWhileViewing(init.method ?? "GET");
   return fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${t}` }, cache: "no-store" });
 }
 

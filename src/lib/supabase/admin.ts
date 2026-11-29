@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/types";
+import { viewGuard } from "@/lib/view-as";
 
 /**
  * Service-role Supabase client. Bypasses RLS - only use for officer-triggered
@@ -16,6 +17,8 @@ export function createAdminClient() {
         autoRefreshToken: false,
         persistSession: false,
       },
+      // While a warranty officer views as another account, nothing is changed.
+      global: { fetch: viewGuard },
     }
   );
 }

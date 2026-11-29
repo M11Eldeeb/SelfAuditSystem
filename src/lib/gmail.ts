@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refuseWhileViewing } from "@/lib/view-as";
 import { DRIVE_ALLOWED_DOMAIN, driveConfig } from "@/lib/google-drive";
 
 /**
@@ -264,6 +265,7 @@ export async function sendMail(input: SendMailInput): Promise<SendMailResult> {
         attachments: input.attachments,
       })
     ).toString("base64url");
+    await refuseWhileViewing();
     const res = await fetch(SEND_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

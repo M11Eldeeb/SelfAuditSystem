@@ -1,8 +1,8 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { VIEW_COOKIE, VIEW_LABEL_COOKIE, createRealClient } from "@/lib/view-as";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { homePathFor } from "@/lib/auth";
 
@@ -41,6 +41,11 @@ export async function login(_prevState: LoginState, formData: FormData): Promise
     return { error: "Enter your email and password." };
   }
 
+  // Nothing of a view left from before (its hour not over yet) stays on for the next person.
+  const store = await cookies();
+  store.delete(VIEW_COOKIE);
+  store.delete(VIEW_LABEL_COOKIE);
+
   const h = await headers();
   const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
   const keys = [`acct:${login.toLowerCase()}`, `ip:${ip}`];
@@ -58,7 +63,7 @@ export async function login(_prevState: LoginState, formData: FormData): Promise
     email = byNo.email;
   }
 
-  const supabase = await createClient();
+  const supabase = await createRealClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error || !data.user) {

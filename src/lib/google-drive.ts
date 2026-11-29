@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refuseWhileViewing } from "@/lib/view-as";
 
 /**
  * Google Drive for the Rejected Claims Diary, over plain OAuth 2.0 + the Drive
@@ -157,6 +158,7 @@ async function accessToken(): Promise<string> {
 }
 
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  await refuseWhileViewing(init.method ?? "GET");
   const token = await accessToken();
   return fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` }, cache: "no-store" });
 }

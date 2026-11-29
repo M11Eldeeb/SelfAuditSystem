@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import webpush from "web-push";
 import { getCurrentUser, homePathFor, type CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refuseWhileViewing } from "@/lib/view-as";
 import { DEFAULT_SETTINGS, fullOrder, type QueueSettings } from "@/lib/queue/core";
 import { cleanSchedule, receivingNow, saudiNow, type Override } from "@/lib/queue/hours";
 
@@ -114,6 +115,7 @@ function vapid(): boolean {
 export async function pushTurnAlert(ticketId: string): Promise<void> {
   try {
     if (!vapid()) return;
+    await refuseWhileViewing();
     const admin = createAdminClient();
     const [{ data: tk }, { data: subs }] = await Promise.all([
       admin.from("self_audit_queue_tickets").select("ticket_number, advisor_name").eq("id", ticketId).maybeSingle(),

@@ -13,6 +13,7 @@ export async function changePassword(
 ): Promise<ChangePasswordState> {
   const user = await getCurrentUser();
   if (!user) return { error: "Not signed in." };
+  if (user.viewedBy) return { error: "You are viewing as another user - the password is not changed." };
 
   const newPassword = String(formData.get("new_password") ?? "");
   const confirmPassword = String(formData.get("confirm_password") ?? "");
