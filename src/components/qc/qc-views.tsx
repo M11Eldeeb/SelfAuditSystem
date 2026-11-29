@@ -196,8 +196,8 @@ export function QcDetailView({ qc, back, retest }: { qc: QcDetail; back: string;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <Link href={back} className="text-sm text-neutral-500 hover:text-brand">
-          ‹ Back
+        <Link href={back} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 shadow-sm hover:bg-neutral-50">
+          <span aria-hidden="true">‹</span> Back
         </Link>
         <a href={`/api/qc/report/${qc.id}`} target="_blank" rel="noreferrer" className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-800 shadow-sm hover:bg-neutral-50">
           Print report (PDF)

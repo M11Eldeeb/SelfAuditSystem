@@ -1,12 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addQcTechnician, discardQcUpload, lookupQcWip, prepareQcUpload, retestQc, saveQcDraft, submitQc, type QcFormOptions, type QcWipInfo } from "@/app/actions/qc";
 import { ASSIGNEE_ROLE_LABEL, QC_MAX_FILES, QC_PURPOSE_GROUPS, QC_REPAIR_TYPES, emptyRca, purposeLabel, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
 import { emptyChecklist, sectionsFor, unanswered, type Checklist } from "@/lib/qc/checklist";
+import type { NewQcDraftData, SavedFile } from "@/lib/qc/drafts";
 import { ChecklistForm, flaggedItems } from "./checklist-form";
+
+export type { NewQcDraftData, SavedFile };
 
 // Built for a phone first: one column, big tap targets, 16px text in fields (a smaller size makes iPhones zoom in), and
 // the Submit button always in reach at the bottom of the screen.
@@ -238,9 +241,6 @@ function RcaFields({ rca, onChange, assignees }: { rca: QcRca; onChange: (r: QcR
 }
 
 /** Files go to Google Drive the moment they are added (into the WIP's QC folder). */
-/** A file already uploaded, as a draft keeps it. */
-export type SavedFile = { driveId: string; name: string; size: number; wip?: string };
-
 function useUploads(target: () => { wip?: string; checkId?: string } | null, initial: SavedFile[] = []) {
   const [uploads, setUploads] = useState<Upload[]>(() => initial.map((f, i) => ({ key: `s${i}`, name: f.name, size: f.size, sent: f.size, driveId: f.driveId, wip: f.wip })));
   const [error, setError] = useState<string | null>(null);
@@ -406,6 +406,31 @@ function DuplicateWipDialog({ info, onNew }: { info: QcWipInfo; onNew: () => voi
   );
 }
 
+/** Back to the QC main page; asks first when something was changed and not saved. Closing the tab asks too. */
+function useLeave(current: string, busy: boolean) {
+  const router = useRouter();
+  const [first] = useState(current);
+  const dirty = current !== first || busy;
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [dirty]);
+  return () => {
+    if (dirty && !window.confirm("Go back without saving? What you changed here is lost.")) return;
+    router.push("/qc");
+  };
+}
+
+function BackTop({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 shadow-sm hover:bg-neutral-50 active:scale-[0.99]">
+      <span aria-hidden="true">‹</span> Back
+    </button>
+  );
+}
+
 /** Save (keep it to finish later) and Submit, kept at the bottom of the screen on a phone. */
 function SubmitBar({
   label,
@@ -415,6 +440,7 @@ function SubmitBar({
   onSave,
   draftSaving,
   savedAt,
+  onBack,
 }: {
   label: string;
   busy: boolean;
@@ -423,6 +449,7 @@ function SubmitBar({
   onSave: () => void;
   draftSaving: boolean;
   savedAt: string | null;
+  onBack: () => void;
 }) {
   return (
     <div className="sticky bottom-0 z-10 -mx-4 space-y-2 border-t border-neutral-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0">
@@ -432,7 +459,11 @@ function SubmitBar({
           ✓ Saved at {new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })} - open it again from QC records to finish.
         </p>
       )}
-      <div className="grid grid-cols-[1fr_2fr] gap-2">
+      <div className="grid grid-cols-[auto_1fr_2fr] gap-2">
+        <button type="button" onClick={onBack} disabled={draftSaving || saving} aria-label="Back" className="min-h-13 rounded-2xl border-2 border-neutral-300 bg-white px-4 py-3 text-base font-bold text-neutral-800 active:scale-[0.99] disabled:opacity-50">
+          <span aria-hidden="true">‹</span>
+          <span className="hidden sm:inline"> Back</span>
+        </button>
         <button
           type="button"
           onClick={onSave}
@@ -449,12 +480,6 @@ function SubmitBar({
   );
 }
 
-/** What a draft of the new-QC form keeps. */
-export type NewQcDraftData = {
-  wip?: string; vin?: string; odometerIn?: string; group?: string; technicians?: QcTechnician[]; teamLeader?: string;
-  model?: string; repairType?: string; checklist?: Checklist; replacedParts?: string; defectDescription?: string;
-  result?: "pass" | "fail" | "close" | ""; comment?: string; finalOdometer?: string; files?: SavedFile[]; rca?: QcRca;
-};
 /** What a draft of the retest form keeps. */
 export type RetestDraftData = { technicians?: QcTechnician[]; checklist?: Checklist; result?: "pass" | "fail" | "close" | ""; comment?: string; finalOdometer?: string; files?: SavedFile[]; rca?: QcRca };
 
@@ -485,13 +510,15 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
   const [savedAt, setSavedAt] = useState<string | null>(draft?.savedAt ?? null);
   const files = useUploads(() => (wip.length === 5 ? { wip } : null), d.files ?? []);
 
+  const current: NewQcDraftData = { wip, vin, odometerIn, group, technicians, teamLeader, model, repairType, checklist: { ...checklist, repairType }, replacedParts, defectDescription, result, comment, finalOdometer, rca, files: files.saved };
+  const leave = useLeave(JSON.stringify(current), files.busy);
+
   /** Save: keep everything as it is to finish later (nothing is checked). */
   async function saveDraft() {
     setError(null);
     if (wip.length !== 5) return setError("Enter the WIP number (5 digits) before saving.");
     setDraftSaving(true);
-    const data: NewQcDraftData = { wip, vin, odometerIn, group, technicians, teamLeader, model, repairType, checklist: { ...checklist, repairType }, replacedParts, defectDescription, result, comment, finalOdometer, rca, files: files.saved };
-    const r = await saveQcDraft({ id: draftId, kind: "new", data });
+    const r = await saveQcDraft({ id: draftId, kind: "new", data: current });
     setDraftSaving(false);
     if (r.error || !r.id) return setError(r.error ?? "Could not save.");
     // Saved: back to the QC main page, where it waits on top under "Saved - not submitted yet".
@@ -537,6 +564,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <BackTop onBack={leave} />
       <Section n={1} title="Vehicle">
         <Field
           title="WIP number *"
@@ -620,7 +648,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
         <FilesField files={files} />
       </Section>
 
-      <SubmitBar label="Submit" busy={files.busy} saving={saving} error={error} onSave={saveDraft} draftSaving={draftSaving} savedAt={savedAt} />
+      <SubmitBar label="Submit" busy={files.busy} saving={saving} error={error} onSave={saveDraft} draftSaving={draftSaving} savedAt={savedAt} onBack={leave} />
     </form>
   );
 }
@@ -663,12 +691,13 @@ export function QcRetestForm({
   const [draftSaving, setDraftSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(draft?.savedAt ?? null);
   const files = useUploads(() => ({ checkId }), d.files ?? []);
+  const current: RetestDraftData = { technicians, checklist, result, comment, finalOdometer, rca, files: files.saved };
+  const leave = useLeave(JSON.stringify(current), files.busy);
 
   async function saveDraft() {
     setError(null);
     setDraftSaving(true);
-    const data: RetestDraftData = { technicians, checklist, result, comment, finalOdometer, rca, files: files.saved };
-    const r = await saveQcDraft({ kind: "retest", checkId, data });
+    const r = await saveQcDraft({ kind: "retest", checkId, data: current });
     setDraftSaving(false);
     if (r.error) return setError(r.error);
     setSavedAt(r.savedAt ?? new Date().toISOString());
@@ -727,7 +756,7 @@ export function QcRetestForm({
       <Section n={hasSheet ? 4 : 3} title="Files (optional)">
         <FilesField files={files} />
       </Section>
-      <SubmitBar label="Submit" busy={files.busy} saving={saving} error={error} onSave={saveDraft} draftSaving={draftSaving} savedAt={savedAt} />
+      <SubmitBar label="Submit" busy={files.busy} saving={saving} error={error} onSave={saveDraft} draftSaving={draftSaving} savedAt={savedAt} onBack={leave} />
     </form>
   );
 }

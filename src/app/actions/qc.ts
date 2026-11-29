@@ -8,6 +8,7 @@ import type { Database } from "@/lib/supabase/types";
 import { DocsError, getDocsConnection, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, ensureWipSubFolder, moveDriveFile, trashDriveFile } from "@/lib/tech-claims/drive";
 import { cleanChecklist, unanswered, type Checklist } from "@/lib/qc/checklist";
+import { newDraftMissing, type NewQcDraftData } from "@/lib/qc/drafts";
 import { cleanOperator, fillMissingQcVins } from "@/lib/qc/fill-vins";
 import { QC_MAX_FILES, QC_MAX_FILE_BYTES, QC_MODEL_BY_CODE, QC_PURPOSE_GROUPS, QC_REPAIR_TYPES, QC_WHYS, modelFromText, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
 
@@ -309,6 +310,8 @@ export async function submitQc(input: QcNewInput): Promise<{ id?: string; error?
     }
     const now = new Date().toISOString();
     const admin = createAdminClient();
+    // A submitted QC that was put back to Saved keeps its number.
+    const number = input.draftId ? (await reopenedOf(input.draftId, branch.id))?.qcNo : undefined;
     const vin = input.vin.toUpperCase().replace(/\s+/g, "").slice(0, 60);
     const row: Database["public"]["Tables"]["self_audit_qc_checks"]["Insert"] = {
         branch_id: branch.id,
@@ -328,6 +331,7 @@ export async function submitQc(input: QcNewInput): Promise<{ id?: string; error?
         drive_folder_id: folder,
         controller_id: user.id,
         controller_name: name,
+        ...(number ? { qc_no: number } : {}),
         ...(r.rca ?? {}),
     };
     let { data: check, error } = await admin
@@ -399,6 +403,15 @@ type DraftDb = { from: (t: string) => ReturnType<ReturnType<typeof createAdminCl
 const draftsTable = () => (createAdminClient() as unknown as DraftDb).from("self_audit_qc_drafts");
 const notReady = (m: string | undefined) => (m && /qc_drafts/i.test(m) ? "Save is not available yet - the database needs an update (ask the warranty officer)." : m);
 
+/** Kept by the server only: a saved QC that had been submitted before (its number and the record as it was). */
+type Reopened = { qcNo?: string; [k: string]: unknown };
+
+async function reopenedOf(draftId: string, branchId: string): Promise<Reopened | null> {
+  const { data } = await draftsTable().select("data").eq("id", draftId).eq("branch_id", branchId).maybeSingle();
+  const r = (data as { data?: { reopened?: Reopened } } | null)?.data?.reopened;
+  return r && /^QC-\d{6,}$/.test(String(r.qcNo ?? "")) ? r : null;
+}
+
 async function dropDraft(where: { id?: string; branchId?: string; checkId?: string }) {
   try {
     if (where.id && where.branchId) await draftsTable().delete().eq("id", where.id).eq("branch_id", where.branchId);
@@ -418,6 +431,8 @@ export async function saveQcDraft(input: { id?: string | null; kind: "new" | "re
     const json = JSON.stringify(input.data ?? {});
     if (json.length > 300_000) return { error: "This draft is too large to save." };
     const data = JSON.parse(json) as Record<string, unknown>;
+    // Never from the browser; kept from the saved one when it is saved again.
+    delete data.reopened;
     const wip = typeof data.wip === "string" ? data.wip.replace(/\D/g, "").slice(0, 5) || null : null;
     if (input.kind === "new" && (!wip || wip.length !== 5)) return { error: "Enter the WIP number (5 digits) before saving." };
     const now = new Date().toISOString();
@@ -433,6 +448,8 @@ export async function saveQcDraft(input: { id?: string | null; kind: "new" | "re
       return { id: (row as { id: string }).id, savedAt: now };
     }
     if (input.id) {
+      const reopened = await reopenedOf(input.id, branch.id);
+      if (reopened) data.reopened = reopened;
       const { data: row, error } = await draftsTable().update({ data, wip, controller_id: user.id, updated_at: now } as never).eq("id", input.id).eq("branch_id", branch.id).select("id").maybeSingle();
       if (error) return { error: notReady(error.message) };
       if (row) return { id: (row as { id: string }).id, savedAt: now };
@@ -444,6 +461,39 @@ export async function saveQcDraft(input: { id?: string | null; kind: "new" | "re
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not save." };
   }
+}
+
+/** Quality controller: submits one saved QC as it is (the list submits several, one after another). */
+export async function submitSavedQc(id: string): Promise<{ error?: string }> {
+  const { branch } = await controller();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "Saved QC not found." };
+  const { data: row } = await draftsTable().select("data").eq("id", id).eq("branch_id", branch.id).eq("kind", "new").maybeSingle();
+  if (!row) return { error: "Not found - it was submitted or deleted already." };
+  const d = ((row as { data?: NewQcDraftData }).data ?? {}) as NewQcDraftData;
+  const missing = newDraftMissing(d);
+  if (missing) return { error: `Not finished: ${missing}. Press Continue to complete it.` };
+  const files = d.files ?? [];
+  const r = await submitQc({
+    wip: d.wip ?? "",
+    uploadWips: [...new Set(files.map((f) => f.wip).filter((w): w is string => !!w))],
+    vin: d.vin ?? "",
+    odometerIn: d.odometerIn ?? "",
+    purpose: d.group ?? "",
+    model: d.model ?? "",
+    teamLeader: d.teamLeader ?? "",
+    replacedParts: d.replacedParts ?? "",
+    defectDescription: d.defectDescription ?? "",
+    repairType: d.repairType ?? "",
+    result: d.result as "pass" | "fail" | "close",
+    comment: d.comment ?? "",
+    finalOdometer: d.finalOdometer ?? "",
+    technicians: d.technicians ?? [],
+    driveFileIds: files.map((f) => f.driveId),
+    checklist: { ...d.checklist, repairType: d.repairType ?? "" },
+    rca: d.result === "close" ? d.rca : undefined,
+    draftId: id,
+  });
+  return { error: r.error };
 }
 
 /** Quality controller: throws a saved draft away (its uploaded files stay in the WIP's Drive folder). */
