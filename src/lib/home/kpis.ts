@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { msiScopeFor } from "@/lib/msi/scope";
+import { correctAdvisors } from "@/lib/msi/corrections";
 import { durationText, isLate, type InquiryStatus } from "@/lib/technical-inquiries";
 import type { AdvisorRow, SalesRow } from "@/lib/msi/parse";
 import { sameAdvisor } from "@/lib/reception";
@@ -94,7 +95,7 @@ async function advisorKpis(user: CurrentUser): Promise<HomeKpi[]> {
   const scope = await msiScopeFor(user);
   if (!scope || scope.all) return [];
   const { data } = await createAdminClient().from("self_audit_msi_reports").select("report_date, advisors").order("report_date", { ascending: false }).limit(1).maybeSingle();
-  const me = ((data?.advisors ?? []) as AdvisorRow[]).find((a) => a.kind === "advisor" && a.branch.toUpperCase().startsWith(scope.code) && sameAdvisor(a.name, user));
+  const me = correctAdvisors(data?.advisors as AdvisorRow[] | null).find((a) => a.kind === "advisor" && a.branch.toUpperCase().startsWith(scope.code) && sameAdvisor(a.name, user));
   if (!me) return [];
   const share = (v: number | null) => (v == null ? undefined : `${Math.round(v * 100)}%`);
   return [

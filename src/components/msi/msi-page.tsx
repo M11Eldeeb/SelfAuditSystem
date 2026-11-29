@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { importLatestMsiReport } from "@/lib/msi/import";
 import { scopeReport, type MsiScope } from "@/lib/msi/scope";
+import { correctAdvisors } from "@/lib/msi/corrections";
 import { MsiView } from "@/components/msi/msi-view";
 import { displayFont } from "@/components/dashboard/font";
 import type { MsiReport } from "@/lib/msi/types";
@@ -34,7 +35,7 @@ export async function MsiPageContent({ date, scope, basePath, canRefresh }: { da
         subject: data.subject,
         meta: data.meta as MsiMeta,
         sales: data.sales as SalesRow[],
-        advisors: data.advisors as AdvisorRow[],
+        advisors: correctAdvisors(data.advisors as AdvisorRow[]),
         wholesale: data.wholesale as WholesaleRow[],
       };
       if (!scope.all) report = scopeReport(report, scope.code);
