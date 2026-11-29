@@ -494,11 +494,11 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
     const r = await saveQcDraft({ id: draftId, kind: "new", data });
     setDraftSaving(false);
     if (r.error || !r.id) return setError(r.error ?? "Could not save.");
+    // Saved: back to the QC main page, where it waits on top under "Saved - not submitted yet".
+    setDraftId(r.id);
     setSavedAt(r.savedAt ?? new Date().toISOString());
-    if (r.id !== draftId) {
-      setDraftId(r.id);
-      router.replace(`/qc/new?draft=${r.id}`, { scroll: false });
-    }
+    router.push("/qc");
+    router.refresh();
   }
   const purpose = group;
 
@@ -672,6 +672,9 @@ export function QcRetestForm({
     setDraftSaving(false);
     if (r.error) return setError(r.error);
     setSavedAt(r.savedAt ?? new Date().toISOString());
+    // Saved: back to the QC main page (the retest goes on from this QC's own page).
+    router.push("/qc");
+    router.refresh();
   }
 
   async function submit(e: React.FormEvent) {
