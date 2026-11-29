@@ -13,6 +13,7 @@ import {
   returnToQueue,
   saveTicketNotes,
   serveTicket,
+  takeBack,
   transferToManager,
   type DeskBoard,
 } from "@/app/actions/queue";
@@ -20,6 +21,8 @@ import { MODE_LABEL, callOrder, lateMinutes, minutesSince, serviceText, type Que
 import { usePolling } from "./alerts";
 import { receivingText } from "@/lib/queue/hours";
 import { Spinner } from "./public-shell";
+import { MyPresence, TeamPresence } from "./presence";
+import { PRESENCE_LABEL } from "@/lib/queue/presence";
 
 const btn = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50";
 const primary = `${btn} bg-brand text-white shadow-sm hover:bg-brand-dark`;
@@ -80,6 +83,15 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
   // The waiting list in the order it will be called (moved to the front first).
   const ordered = callOrder(board.waiting, board.settings);
   const nextUp = ordered[0];
+  // Who is at the desk now: an advisor calls customers only after "I have arrived" (not on a break, not left).
+  const meNow = manager ? undefined : board.advisors.find((m) => m.id === board.me.id);
+  const away = !!meNow && meNow.presence.status !== "available";
+  const statusOf = new Map(board.advisors.map((m) => [m.id, m.presence.status]));
+  const alone = meNow && !board.advisors.some((m) => m.id !== meNow.id && m.presence.status === "available") ? board.waiting.length : 0;
+  const onPresence = async (text: string, bad?: boolean) => {
+    setMessage({ text, bad });
+    await refresh();
+  };
 
   return (
     <div className="space-y-5">
@@ -114,9 +126,11 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
         </span>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-12">
+      {meNow && <MyPresence me={meNow} onChange={onPresence} lastOne={alone} />}
+
+      <div className={away && mine.length === 0 ? "hidden" : "grid gap-5 lg:grid-cols-12"}>
         <section className="space-y-4 lg:col-span-5">
-          {(kind === "service" || mine.length === 0) && (
+          {!away && (kind === "service" || mine.length === 0) && (
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-neutral-200/70">
               <button
                 type="button"
@@ -155,6 +169,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate font-semibold text-neutral-900">{tk.customer_name}</span>
                             {tk.service_mode === "appointment" && <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] text-brand">Appointment{tk.appointment_at && ` ${apptTime(tk.appointment_at)}`}</span>}
+                            {tk.added_by && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-600">Added by reception</span>}
                             {tk.was_held && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">Back from hold</span>}
                             {lateMinutes(tk) && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 ring-1 ring-red-200">Late {lateMinutes(tk)} min</span>}
                             {tk.pinned_at && <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[11px] font-medium text-white">Moved to front</span>}
@@ -168,7 +183,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                           <CustomerAdded tk={tk} compact />
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
-                          <button type="button" onClick={() => run(tk.id, () => serveTicket(tk.id), "Customer called.")} disabled={!!busy} className={`${primary} px-2.5 py-1.5 text-xs`}>
+                          <button type="button" onClick={() => run(tk.id, () => serveTicket(tk.id), "Customer called.")} disabled={!!busy || away} className={`${primary} px-2.5 py-1.5 text-xs`}>
                             {busy === tk.id && <Spinner size={12} />} Serve now
                           </button>
                           {manager && (
@@ -193,8 +208,9 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                             >
                               <option value="">Assign to…</option>
                               {board.advisors.map((a) => (
-                                <option key={a.id} value={a.id}>
+                                <option key={a.id} value={a.id} disabled={a.presence.status === "off" || a.presence.status === "none"}>
                                   {a.name}
+                                  {a.presence.status !== "available" && ` (${PRESENCE_LABEL[a.presence.status]})`}
                                 </option>
                               ))}
                             </select>
@@ -206,6 +222,18 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                 </ul>
               )}
             </div>
+          )}
+
+          {manager && (
+            <TeamPresence
+              branchId={branch.id}
+              kind={kind}
+              team={board.advisors}
+              waiting={board.waiting.length}
+              busyIds={new Set(board.active.map((tk) => tk.advisor_id ?? ""))}
+              canSet={board.canManage}
+              onChange={onPresence}
+            />
           )}
 
           {manager && (board.noShows.length > 0 || board.held.length > 0) && (
@@ -282,6 +310,11 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                     </span>
                     <span className="shrink-0 text-xs text-neutral-500">
                       {tk.advisor_name} · {clockSince(tk.served_at, now)}
+                      {board.canManage && tk.advisor_id && ["break", "off"].includes(statusOf.get(tk.advisor_id) ?? "") && (
+                        <button type="button" disabled={!!busy} onClick={() => run(tk.id, () => takeBack(tk.id), "Back at the front of the queue.")} className="ms-2 font-semibold text-brand hover:underline disabled:opacity-50">
+                          Back to the front
+                        </button>
+                      )}
                     </span>
                   </li>
                 ))}

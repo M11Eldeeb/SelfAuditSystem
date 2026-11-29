@@ -5,11 +5,13 @@ import { branchByCode, canUseBranch, requireQueueAccess, type QueueAccess, type 
 import { saudiDate, startOfSaudiDay } from "@/lib/queue/core";
 
 /** A branch queue page: the branch from the address and the person's access (sent away if it is not theirs). */
-export async function queuePage(code: string, need?: "manager" | "service" | "parts"): Promise<{ a: QueueAccess; branch: QueueBranch }> {
+export async function queuePage(code: string, need?: "manager" | "service" | "parts" | "reception"): Promise<{ a: QueueAccess; branch: QueueBranch }> {
   const a = await requireQueueAccess();
   const branch = await branchByCode(code);
   if (!branch) notFound();
   if (!canUseBranch(a, branch.id)) redirect("/queue");
+  // The receptionist has the reception screen only; advisors have no reception screen.
+  if (need === "reception" ? a.role !== "manager" && a.role !== "receptionist" : a.role === "receptionist") redirect(`/queue/${branch.queue_code}${a.role === "receptionist" ? "/reception" : ""}`);
   if (need === "manager" && a.role !== "manager") redirect(`/queue/${branch.queue_code}`);
   if (need === "service" && a.role === "parts_advisor") redirect(`/queue/${branch.queue_code}/parts`);
   if (need === "parts" && a.role === "advisor") redirect(`/queue/${branch.queue_code}`);

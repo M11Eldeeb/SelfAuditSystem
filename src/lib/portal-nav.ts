@@ -89,9 +89,11 @@ export function queueLinks(a: QueueAccess, branches: QueueBranch[]): NavLink[] {
     const branch = branches.find((b) => b.id === a.branchId);
     if (branch) {
       const base = `/queue/${branch.queue_code}`;
-      if (a.role !== "parts_advisor") links.push({ href: base, label: "Service desk" });
-      if (a.role !== "advisor") links.push({ href: `${base}/parts`, label: "Spare parts desk" });
-      links.push({ href: `${base}/analytics`, label: "Queue analytics" });
+      const desk = a.role !== "receptionist";
+      if (a.role === "receptionist" || a.role === "manager") links.push({ href: `${base}/reception`, label: "Reception" });
+      if (desk && a.role !== "parts_advisor") links.push({ href: base, label: "Service desk" });
+      if (desk && a.role !== "advisor") links.push({ href: `${base}/parts`, label: "Spare parts desk" });
+      if (desk) links.push({ href: `${base}/analytics`, label: "Queue analytics" });
       if (a.role === "manager") {
         links.push({ href: `${base}/customers`, label: "Customers" });
         links.push({ href: `${base}/settings`, label: "Queue settings" });

@@ -5,6 +5,7 @@ export function BranchTabs({ code, name, active, manager, role }: { code: string
   const tabs = [
     role !== "parts_advisor" && { href: `/queue/${code}`, key: "service", label: "Service desk" },
     role !== "advisor" && { href: `/queue/${code}/parts`, key: "parts", label: "Spare parts" },
+    manager && { href: `/queue/${code}/reception`, key: "reception", label: "Reception" },
     { href: `/queue/${code}/analytics`, key: "analytics", label: "Analytics" },
     manager && { href: `/queue/${code}/customers`, key: "customers", label: "Customers" },
     manager && { href: `/queue/${code}/settings`, key: "settings", label: "Working hours & settings" },

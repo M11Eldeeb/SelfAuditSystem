@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { effectiveQueueRole, requireQueueAccess } from "@/lib/queue/server";
 
-const LABEL = { advisor: "Service advisor", parts_advisor: "Spare parts advisor", manager: "Queue manager" } as const;
+const LABEL = { advisor: "Service advisor", parts_advisor: "Spare parts advisor", manager: "Queue manager", receptionist: "Receptionist" } as const;
 
 /** Who works in the customer queue (the portal's own accounts), by branch. Branch people see their branch. */
 export default async function QueueTeamPage() {

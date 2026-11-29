@@ -4,7 +4,7 @@
 
 export type UserRole = "officer" | "branch_admin" | "technical" | "workshop_supervisor" | "team_leader" | "service_manager" | "manager" | "national_manager" | "data_analyst" | "technician" | "claims_reviewer" | "service_advisor" | "quality_controller" | "quality_supervisor" | "queue_user";
 /** What a person does in the customer queue, beside the portal role. */
-export type QueueRole = "advisor" | "parts_advisor" | "manager";
+export type QueueRole = "advisor" | "parts_advisor" | "manager" | "receptionist";
 export type CycleStatus = "draft" | "open" | "completed";
 export type AssignmentStatus =
   | "not_started"
@@ -46,7 +46,7 @@ export interface Database {
           queue_entry_at: string; served_at: string | null; closed_at: string | null; created_at: string;
           appointment_id: string | null; appointment_at: string | null;
           services: string[] | null; customer_note: string | null; customer_changes: Record<string, { from: unknown; to: unknown }> | null;
-          pinned_at: string | null;
+          pinned_at: string | null; added_by: string | null; added_by_name: string | null;
         };
         Insert: {
           id?: string; branch_id: string; ticket_number?: string | null; customer_name: string; mobile: string;
@@ -58,7 +58,7 @@ export interface Database {
           queue_entry_at?: string; served_at?: string | null; closed_at?: string | null; created_at?: string;
           appointment_id?: string | null; appointment_at?: string | null;
           services?: string[] | null; customer_note?: string | null; customer_changes?: Record<string, { from: unknown; to: unknown }> | null;
-          pinned_at?: string | null;
+          pinned_at?: string | null; added_by?: string | null; added_by_name?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["self_audit_queue_tickets"]["Insert"]>;
         Relationships: [];

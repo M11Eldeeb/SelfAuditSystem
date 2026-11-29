@@ -15,7 +15,7 @@ export default async function QueueOverviewPage({ searchParams }: { searchParams
   if (!a.allBranches) {
     const mine = branches.find((b) => b.id === a.branchId);
     if (!mine) return <p className="text-sm text-neutral-600">Your branch has no queue yet - ask the warranty team.</p>;
-    redirect(a.role === "parts_advisor" ? `/queue/${mine.queue_code}/parts` : `/queue/${mine.queue_code}`);
+    redirect(a.role === "receptionist" ? `/queue/${mine.queue_code}/reception` : a.role === "parts_advisor" ? `/queue/${mine.queue_code}/parts` : `/queue/${mine.queue_code}`);
   }
   const days = daysParam((await searchParams).days);
   const [rows, appts] = await Promise.all([ticketsSince(days), appointmentsSince(days)]);

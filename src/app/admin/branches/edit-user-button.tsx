@@ -100,6 +100,7 @@ export function EditUserButton({
                 <option value="manager">
                   Queue manager (reception manager)
                 </option>
+                <option value="receptionist">Receptionist (adds customers)</option>
               </select>
               {self && (
                 <input

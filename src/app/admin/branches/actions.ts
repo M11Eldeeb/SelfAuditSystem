@@ -100,7 +100,7 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
   const fullName = String(formData.get("full_name") ?? "").trim();
   const role = String(formData.get("role") ?? "");
   const branchId = String(formData.get("branch_id") ?? "");
-  const queueRole = (["advisor", "parts_advisor", "manager"] as const).find((r) => r === formData.get("queue_role")) ?? null;
+  const queueRole = (["advisor", "parts_advisor", "manager", "receptionist"] as const).find((r) => r === formData.get("queue_role")) ?? null;
   if (role === "queue_user" && !queueRole) return { error: "Choose what this person does in the customer queue." };
 
   const WORKSHOP_ROLES = ["branch_admin", "workshop_supervisor", "team_leader", "service_manager", "technician", "claims_reviewer", "service_advisor", "quality_controller"];
@@ -180,7 +180,7 @@ export async function updateUser(_prev: ActionState, formData: FormData): Promis
   const fullName = String(formData.get("full_name") ?? "").trim();
   const role = String(formData.get("role") ?? "");
   const branchId = String(formData.get("branch_id") ?? "");
-  const queueRole = (["advisor", "parts_advisor", "manager"] as const).find((r) => r === formData.get("queue_role")) ?? null;
+  const queueRole = (["advisor", "parts_advisor", "manager", "receptionist"] as const).find((r) => r === formData.get("queue_role")) ?? null;
   const viewAll = formData.get("view_all") === "on";
   const courtesyAccess = formData.get("courtesy_access") === "on";
   const techSubmit = formData.get("tech_submit") === "on";

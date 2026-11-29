@@ -22,7 +22,7 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
   const mine = a.allBranches ? branches : branches.filter((b) => b.id === a.branchId);
   const ids = mine.map((b) => b.id);
   // Service advisors and queue (reception) managers add appointments made by hand.
-  const canAdd = !a.user.viewOnly && a.role !== "parts_advisor";
+  const canAdd = !a.user.viewOnly && a.role !== "parts_advisor" && a.role !== "receptionist";
   const [{ data: appts }, { data: imports }] = await Promise.all([
     ids.length
       ? admin.from("self_audit_queue_appointments").select("*").in("branch_id", ids).eq("appt_date", date).order("appt_time", { nullsFirst: false })

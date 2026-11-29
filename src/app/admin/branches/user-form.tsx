@@ -69,6 +69,7 @@ export function UserForm({ branches }: { branches: { id: string; name: string }[
           <option value="advisor">Service advisor</option>
           <option value="parts_advisor">Spare parts advisor</option>
           <option value="manager">Queue manager</option>
+          <option value="receptionist">Receptionist (adds customers)</option>
         </select>
       </div>
       {(role === "queue_user" || role === "branch_admin" || role === "workshop_supervisor" || role === "team_leader" || role === "service_manager" || role === "technician" || role === "claims_reviewer" || role === "service_advisor" || role === "quality_controller") && (

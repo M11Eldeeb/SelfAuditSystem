@@ -11,6 +11,7 @@ const QUEUE_ROLES = [
   { value: "advisor", label: "Service advisor" },
   { value: "parts_advisor", label: "Parts advisor" },
   { value: "manager", label: "Queue manager" },
+  { value: "receptionist", label: "Receptionist" },
 ];
 const roleLabel = (r: string | null) => QUEUE_ROLES.find((x) => x.value === r)?.label ?? "—";
 const card = "rounded-2xl bg-white p-5 shadow-sm ring-1 ring-neutral-200/70";

@@ -63,7 +63,7 @@ export async function addManualAppointment(input: {
   note?: string;
 }): Promise<{ error?: string }> {
   const a = await getQueueAccess();
-  if (!a || a.user.viewOnly || a.role === "parts_advisor") return { error: "Only service advisors and queue managers add appointments." };
+  if (!a || a.user.viewOnly || a.role === "parts_advisor" || a.role === "receptionist") return { error: "Only service advisors and queue managers add appointments." };
   if (!(a.allBranches || a.branchId === input.branchId)) return { error: "You can add appointments for your branch only." };
   const today = saudiDate(new Date().toISOString());
   const max = saudiDate(new Date(Date.now() + 90 * 24 * 3600_000).toISOString());

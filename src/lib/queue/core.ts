@@ -37,6 +37,9 @@ export type QueueTicket = {
   customer_changes?: Record<string, { from: unknown; to: unknown }> | null;
   /** Moved to the front by the reception manager (called first, in this order). */
   pinned_at?: string | null;
+  /** Added at the reception desk, by whom. */
+  added_by?: string | null;
+  added_by_name?: string | null;
 };
 
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };

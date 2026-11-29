@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getQueueAccess } from "@/lib/queue/server";
 import type { QueueRole } from "@/lib/supabase/types";
 
-const ROLES: QueueRole[] = ["advisor", "parts_advisor", "manager"];
+const ROLES: QueueRole[] = ["advisor", "parts_advisor", "manager", "receptionist"];
 
 async function officer() {
   const a = await getQueueAccess();

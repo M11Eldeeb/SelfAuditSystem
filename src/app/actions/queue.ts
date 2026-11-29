@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanSchedule, saudiNow, type Receiving } from "@/lib/queue/hours";
 import { branchReceiving, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
+import { branchTeam, quickServiceToday, quickShare, type TeamMember } from "@/lib/queue/presence-server";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 
@@ -36,7 +37,7 @@ async function ticketFor(a: QueueAccess, ticketId: string) {
 
 const meName = (a: QueueAccess) => a.user.full_name || a.user.email;
 
-export type DeskAdvisor = { id: string; name: string };
+export type DeskAdvisor = TeamMember & { quickToday: number };
 export type DeskBoard = {
   me: { id: string; name: string; role: QueueAccess["role"] };
   waiting: QueueTicket[];
@@ -48,6 +49,8 @@ export type DeskBoard = {
   settings: QueueSettings;
   servedToday: number;
   receiving: Receiving;
+  /** A manager who may change things (not view only). */
+  canManage: boolean;
 };
 
 /** Everything a desk shows, read again every few seconds. */
@@ -57,17 +60,14 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   const admin = createAdminClient();
   const parts = (q: ReturnType<ReturnType<typeof admin.from>["select"]>) => (kind === "parts" ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts"));
   const t = () => admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId);
-  const [open, noShows, held, served, settings, advisors] = await Promise.all([
+  const [open, noShows, held, served, settings, team, quick] = await Promise.all([
     parts(t().in("status", ["waiting", "called", "in_service"])).order("queue_entry_at", { ascending: true }),
     parts(t().eq("status", "no_show")).gte("queue_entry_at", startOfSaudiDay()).order("queue_entry_at", { ascending: false }).limit(10),
     parts(t().eq("status", "held")).gte("held_at", new Date(Date.now() - DAY_MS).toISOString()).order("held_at", { ascending: false }),
     parts(admin.from("self_audit_queue_tickets").select("id", { count: "exact", head: true }).eq("branch_id", branchId).eq("status", "completed")).gte("closed_at", startOfSaudiDay()),
     branchSettings(branchId),
-    admin
-      .from("self_audit_users")
-      .select("id, full_name, email, role, queue_role")
-      .eq("branch_id", branchId)
-      .order("full_name"),
+    branchTeam(branchId, kind),
+    kind === "service" ? quickServiceToday(branchId) : Promise.resolve({} as Record<string, number>),
   ]);
   const rows = (open.data ?? []) as QueueTicket[];
   const active = rows.filter((tk) => tk.status !== "waiting").sort((x, y) => Number(y.advisor_id === a.user.id) - Number(x.advisor_id === a.user.id));
@@ -77,25 +77,20 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     active: a.role === "manager" ? active : active.filter((tk) => tk.advisor_id === a.user.id),
     noShows: (noShows.data ?? []) as QueueTicket[],
     held: (held.data ?? []) as QueueTicket[],
-    advisors: (advisors.data ?? [])
-      .filter((u) => effectiveQueueRole(u) === (kind === "parts" ? "parts_advisor" : "advisor"))
-      .map((u) => ({ id: u.id, name: u.full_name || u.email })),
+    advisors: team.map((m) => ({ ...m, quickToday: quick[m.id] ?? 0 })),
     settings,
     servedToday: served.count ?? 0,
     receiving: (await branchReceiving(branchId)).receiving,
+    canManage: a.role === "manager" && !a.user.viewOnly,
   };
 }
 
-async function quickServiceToday(branchId: string): Promise<Record<string, number>> {
-  const { data } = await createAdminClient()
-    .from("self_audit_queue_tickets")
-    .select("advisor_id")
-    .eq("branch_id", branchId)
-    .eq("wip_service_type", "quick_service")
-    .gte("served_at", startOfSaudiDay());
-  const out: Record<string, number> = {};
-  for (const r of data ?? []) if (r.advisor_id) out[r.advisor_id] = (out[r.advisor_id] ?? 0) + 1;
-  return out;
+/** An advisor calls customers only while available (arrived, not on a break, not left). A manager always may. */
+async function notAvailable(a: QueueAccess, branchId: string, kind: Kind): Promise<string | null> {
+  if (a.role === "manager") return null;
+  const me = (await branchTeam(branchId, kind)).find((m) => m.id === a.user.id);
+  if (!me || me.presence.status === "available") return null;
+  return me.presence.status === "break" ? "You are on break - press I am back first. · اضغط عدت من الاستراحة أولاً." : "Press I have arrived first. · اضغط وصلت أولاً.";
 }
 
 /** Marks a waiting ticket as called by me - only if nobody took it a moment earlier. */
@@ -125,8 +120,11 @@ async function claim(a: QueueAccess, ticketId: string): Promise<boolean> {
 export async function callNextCustomer(branchId: string, kind: Kind): Promise<{ ticketId?: string; error?: string }> {
   const a = await access();
   if (!canUseDesk(a, branchId, kind)) return { error: "You do not work in this queue." };
+  const away = await notAvailable(a, branchId, kind);
+  if (away) return { error: away };
   const admin = createAdminClient();
-  const [settings, counts] = await Promise.all([branchSettings(branchId), kind === "service" ? quickServiceToday(branchId) : Promise.resolve({})]);
+  // Quick Service is shared between the advisors at the desk now: nobody waits for one who is off or on a break.
+  const [settings, counts] = await Promise.all([branchSettings(branchId), kind === "service" ? quickShare(branchId) : Promise.resolve({})]);
   for (let attempt = 0; attempt < 3; attempt++) {
     let q = admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId).eq("status", "waiting");
     q = kind === "parts" ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts");
@@ -149,6 +147,8 @@ export async function serveTicket(ticketId: string): Promise<{ error?: string }>
   const tk = await ticketFor(a, ticketId);
   if (!tk) return { error: "Ticket not found." };
   if (a.role === "advisor") return { error: "Use Call next customer." };
+  const away = await notAvailable(a, tk.branch_id, kindOf(tk));
+  if (away) return { error: away };
   return (await claim(a, ticketId)) ? {} : { error: "Someone else called this customer." };
 }
 
@@ -210,6 +210,8 @@ export async function assignTicket(ticketId: string, advisorId: string | null, u
   if (!advisorId) return update(a, ticketId, ["waiting"], { preassigned_advisor_id: null, preassigned_advisor_name: null, preassign_urgent: false });
   const { data: adv } = await createAdminClient().from("self_audit_users").select("id, full_name, email, branch_id, queue_role, role").eq("id", advisorId).maybeSingle();
   if (!adv || adv.branch_id !== tk.branch_id || !effectiveQueueRole(adv)) return { error: "That advisor is not in this branch's queue." };
+  const there = (await branchTeam(tk.branch_id, kindOf(tk))).find((m) => m.id === adv.id)?.presence.status;
+  if (there === "off" || there === "none") return { error: "That advisor is not at the branch now." };
   return update(a, ticketId, ["waiting"], { preassigned_advisor_id: adv.id, preassigned_advisor_name: adv.full_name || adv.email, preassign_urgent: !!urgent });
 }
 
@@ -218,6 +220,13 @@ export async function pinTicket(ticketId: string, on: boolean): Promise<{ error?
   const a = await access();
   if (a.role !== "manager" || a.user.viewOnly) return { error: "Only the queue manager changes the order." };
   return update(a, ticketId, ["waiting"], { pinned_at: on ? new Date().toISOString() : null });
+}
+
+/** A customer left with an advisor who went on a break or off: the manager puts them back in front. */
+export async function takeBack(ticketId: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.role !== "manager" || a.user.viewOnly) return { error: "Only the queue manager does this." };
+  return update(a, ticketId, ["called", "in_service"], { status: "waiting", pinned_at: new Date().toISOString(), advisor_id: null, advisor_name: null, served_at: null });
 }
 
 /** The customer is handed to the branch's queue manager (or else its service manager). */

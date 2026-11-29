@@ -11,11 +11,12 @@ import { cleanSchedule, receivingNow, saudiNow, type Override } from "@/lib/queu
  * - role "advisor": calls service customers of his branch; "parts_advisor": spare parts customers of his branch;
  *   "manager": runs his branch's queue (both lists, assigning, settings, TV). A manager without a branch (head office),
  *   a warranty officer, a national manager or a manager account: every branch, as a manager.
+ *   "receptionist": adds customers to his branch's queue (reception screen), calls no one.
  * - `admin`: the warranty officers - queue admin (branch codes, who has queue access, the account import, the team list).
  */
 export type QueueAccess = {
   user: CurrentUser;
-  role: "advisor" | "parts_advisor" | "manager";
+  role: "advisor" | "parts_advisor" | "manager" | "receptionist";
   allBranches: boolean;
   branchId: string | null;
   admin: boolean;
