@@ -4,7 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { ASSIGNMENT_STATUS_LABELS } from "@/lib/status-labels";
 import { FinalizeButton } from "./finalize-button";
 import { ForceFinalizeButton } from "./force-finalize-button";
-import { ReopenAssignmentButton } from "./reopen-assignment-button";
+import { activeReopenings, branchesToRefinalize } from "@/lib/reopenings";
+import { expireOverdueAssignments } from "@/lib/expire-assignments";
 import { CopyText } from "@/components/copy-text";
 
 export default async function BranchReviewPage({
@@ -13,6 +14,7 @@ export default async function BranchReviewPage({
   params: Promise<{ cycleId: string; branchId: string }>;
 }) {
   const { cycleId, branchId } = await params;
+  await expireOverdueAssignments();
   const supabase = await createClient();
 
   const [{ data: cycle }, { data: branch }, { data: assignments }, { data: result }, { data: opsProgress }] =
@@ -35,6 +37,11 @@ export default async function BranchReviewPage({
     ]);
 
   if (!cycle || !branch) notFound();
+
+  const [reopenings, again] = await Promise.all([activeReopenings(branchId), branchesToRefinalize(cycleId)]);
+  const reopening = reopenings.find((r) => r.cycle_id === cycleId);
+  // Finalized and still standing; a reopened branch with new work is finalized again.
+  const settled = !!result && !again.has(`${cycleId}:${branchId}`);
 
   const claimIds = (assignments ?? []).map((a) => a.claim_id);
   const { data: claims } =
@@ -63,6 +70,14 @@ export default async function BranchReviewPage({
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
           Finalized: <span className="font-semibold">{result.score_pct}%</span> on{" "}
           {new Date(result.finalized_at).toLocaleDateString()}
+          {!settled && " - this result stays until you finalize again."}
+        </div>
+      )}
+
+      {reopening && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Reopened for this branch until{" "}
+          <b>{new Date(reopening.closes_at).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })}</b>. Finalizing closes it.
         </div>
       )}
 
@@ -90,11 +105,7 @@ export default async function BranchReviewPage({
                   {a.status === "not_started" || a.status === "in_progress" ? (
                     <span className="text-xs text-neutral-400">Not submitted yet</span>
                   ) : a.status === "expired" ? (
-                    result ? (
-                      <span className="text-xs text-red-500">Auto-scored, nothing to review</span>
-                    ) : (
-                      <ReopenAssignmentButton cycleId={cycleId} branchId={branchId} assignmentId={a.id} />
-                    )
+                    <span className="text-xs text-red-500">Not submitted in time - scored 0%</span>
                   ) : (
                     <Link
                       href={`/admin/review/${cycleId}/${branchId}/${a.id}`}
@@ -131,7 +142,13 @@ export default async function BranchReviewPage({
         )}
       </div>
 
-      {!result && (
+      {(assignments ?? []).some((a) => a.status === "expired") && (
+        <p className="text-sm text-neutral-600">
+          To let the branch submit the claims it missed, use <Link href="/admin/cycles#reopen" className="font-medium text-brand hover:underline">Reopen for a branch</Link>.
+        </p>
+      )}
+
+      {!settled && (
         <>
           <FinalizeButton cycleId={cycleId} branchId={branchId} disabled={!allReviewed || opsStatus !== "reviewed"} />
           {(!allReviewed || opsStatus !== "reviewed") && <ForceFinalizeButton cycleId={cycleId} branchId={branchId} />}

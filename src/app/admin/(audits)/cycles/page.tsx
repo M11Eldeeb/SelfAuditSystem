@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth";
+import { activeReopenings, branchesToRefinalize } from "@/lib/reopenings";
+import { ReopenCard, type ReopenCycle } from "./reopen-card";
 import { CycleForm } from "./cycle-form";
 import { SendReadyMailCard } from "./send-ready-mail-card";
 import { DeleteCycleButton } from "./delete-cycle-button";
 import { expireOverdueAssignments } from "@/lib/expire-assignments";
-import { deadlineCountdown } from "@/lib/cycle";
+import { deadlineCountdown, isPastDeadline } from "@/lib/cycle";
 
 export default async function CyclesPage() {
   await expireOverdueAssignments();
@@ -15,6 +18,38 @@ export default async function CyclesPage() {
     supabase.from("self_audit_audit_assignments").select("cycle_id, branch_id, status"),
     supabase.from("self_audit_audit_results").select("cycle_id, branch_id"),
   ]);
+
+  const [{ data: branches }, { data: opsProgress }, reopenings, again, viewer] = await Promise.all([
+    supabase.from("self_audit_branches").select("id, name").order("name"),
+    supabase.from("self_audit_branch_operation_progress").select("cycle_id, branch_id, submitted_at"),
+    activeReopenings(),
+    branchesToRefinalize(),
+    getCurrentUser(),
+  ]);
+  const branchName = new Map((branches ?? []).map((b) => [b.id, b.name]));
+  const cycleLabel = new Map((cycles ?? []).map((c) => [c.id, c.cycle_month.slice(0, 7)]));
+  const opsDone = new Set((opsProgress ?? []).filter((p) => p.submitted_at).map((p) => `${p.cycle_id}:${p.branch_id}`));
+  // Reopen for a branch: cycles whose deadline has passed, with the branches that missed something.
+  const missedCycles: ReopenCycle[] = (cycles ?? [])
+    .filter((c) => isPastDeadline(c.deadline_at))
+    .map((c) => ({
+      id: c.id,
+      label: c.cycle_month.slice(0, 7),
+      branches: (branches ?? [])
+        .map((b) => {
+          const mine = (assignments ?? []).filter((a) => a.cycle_id === c.id && a.branch_id === b.id);
+          return {
+            id: b.id,
+            name: b.name,
+            total: mine.length,
+            missed: mine.filter((a) => ["expired", "not_started", "in_progress"].includes(a.status)).length,
+            opsMissed: !opsDone.has(`${c.id}:${b.id}`),
+            finalized: (results ?? []).some((r) => r.cycle_id === c.id && r.branch_id === b.id),
+          };
+        })
+        .filter((b) => b.total > 0 && (b.missed > 0 || b.opsMissed)),
+    }))
+    .filter((c) => c.branches.length > 0);
 
   // The "self audit is ready" mail for the open cycle: how many branches it has already reached.
   const openCycle = (cycles ?? []).find((c) => c.status === "open");
@@ -43,7 +78,7 @@ export default async function CyclesPage() {
   // Review section: same "still needs review" logic /admin/review used to
   // show on its own page - a branch drops off once it's finalized (it lives
   // under Results after that).
-  const finalizedKeys = new Set((results ?? []).map((r) => `${r.cycle_id}:${r.branch_id}`));
+  const finalizedKeys = new Set((results ?? []).map((r) => `${r.cycle_id}:${r.branch_id}`).filter((k) => !again.has(k)));
   const branchesPendingByCycle = new Map<string, Set<string>>();
   const reviewStatsByCycle = new Map<string, { submitted: number; total: number }>();
   (assignments ?? []).forEach((a) => {
@@ -78,6 +113,24 @@ export default async function CyclesPage() {
             cycleLabel={openCycle.cycle_month.slice(0, 7)}
             branchesTotal={readyMail.branchesTotal}
             sent={readyMail.sent}
+          />
+        </section>
+      )}
+
+      {viewer?.role === "officer" && (
+        <section id="reopen" className="scroll-mt-20 space-y-3">
+          <h2 className="text-lg font-semibold text-neutral-900">Reopen for a branch</h2>
+          <ReopenCard
+            cycles={missedCycles}
+            running={reopenings.map((r) => ({
+              id: r.id,
+              cycleId: r.cycle_id,
+              cycleLabel: cycleLabel.get(r.cycle_id) ?? "",
+              branchId: r.branch_id,
+              branchName: branchName.get(r.branch_id) ?? "",
+              closesAt: r.closes_at,
+              openedBy: r.opened_by_name,
+            }))}
           />
         </section>
       )}

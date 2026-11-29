@@ -6,6 +6,7 @@ import { expireOverdueAssignments } from "@/lib/expire-assignments";
 import { Podium } from "@/components/podium";
 import { StandingsList } from "@/components/standings-list";
 import { computeCurrentCycleStandings, computeOverallStandings } from "@/lib/standings";
+import { activeReopenings } from "@/lib/reopenings";
 import { daysUntil, deadlineCountdown, isPastDeadline } from "@/lib/cycle";
 import { UpcomingInternalAudits, type UpcomingAudit } from "./upcoming-internal-audit";
 import { ExportAuditClaimsButton } from "./export-claims-button";
@@ -105,9 +106,10 @@ export default async function AuditDashboardPage() {
   });
 
   // A cycle stops showing once it is closed or its submission deadline has passed:
-  // nothing can be submitted any more, and its scores live under Results.
+  // nothing can be submitted any more, and its scores live under Results. Reopened for this branch: it shows until that time is over.
+  const reopenedUntil = new Map((await activeReopenings(user.branch_id)).map((r) => [r.cycle_id, r.closes_at]));
   const cyclesWithWork = cycles.filter(
-    (c) => c.status === "open" && !isPastDeadline(c.deadline_at) && (assignmentsByCycle.get(c.id) ?? []).length > 0
+    (c) => (reopenedUntil.has(c.id) || (c.status === "open" && !isPastDeadline(c.deadline_at))) && (assignmentsByCycle.get(c.id) ?? []).length > 0
   );
 
   const standingsSection = (podiumStandings.length > 0 || overallStandings.length > 0) && (
@@ -159,7 +161,8 @@ export default async function AuditDashboardPage() {
         const submittedCount = cycleAssignments.filter((a) => a.status !== "not_started" && a.status !== "in_progress").length;
         const allClaimsDone = cycleAssignments.every((a) => a.status !== "not_started" && a.status !== "in_progress");
         const opsStatus = opsProgressByCycle.get(cycle.id)?.status ?? "not_started";
-        const countdown = deadlineCountdown(cycle.deadline_at);
+        const reopened = reopenedUntil.get(cycle.id);
+        const countdown = deadlineCountdown(reopened ?? cycle.deadline_at);
 
         return (
           <section key={cycle.id} className="space-y-3">
@@ -176,6 +179,13 @@ export default async function AuditDashboardPage() {
                 )}
               </span>
             </div>
+            {reopened && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Reopened for your branch until{" "}
+                <b>{new Date(reopened).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })}</b>. Submit the remaining
+                claims and the branch operations before then - after that they are locked again.
+              </p>
+            )}
             <div className="flex justify-end">
               <ExportAuditClaimsButton cycleId={cycle.id} />
             </div>

@@ -8,6 +8,7 @@ import { driveFileInfo } from "@/lib/tech-claims/drive";
 import { requireRole } from "@/lib/auth";
 import { MAX_MULTI_FILES } from "@/lib/photo-types";
 import { createClient } from "@/lib/supabase/server";
+import { canSubmit } from "@/lib/reopenings";
 
 export type SaveBranchOpsState = { error?: string } | undefined;
 
@@ -42,6 +43,9 @@ export async function saveBranchOps(
 
   if (progress && progress.status !== "not_started") {
     return { error: "This has already been submitted." };
+  }
+  if (!(await canSubmit(cycleId, branchId))) {
+    return { error: "The time to submit is over." };
   }
 
   const [{ data: questions }, { data: photoTypes }, { data: existingPhotos }] = await Promise.all([

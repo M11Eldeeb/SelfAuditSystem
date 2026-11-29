@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { canSubmit } from "@/lib/reopenings";
 import { runAiChecks } from "@/lib/ai-check";
 import { claimDocsFolder, driveIdOf, isDrivePath, syncSelfAuditDocsToDrive } from "@/lib/self-audit-drive";
 import { driveFileInfo } from "@/lib/tech-claims/drive";
@@ -30,7 +31,10 @@ export async function saveAudit(
     return { error: "Audit not found." };
   }
   if (assignment.status !== "not_started" && assignment.status !== "in_progress") {
-    return { error: "This audit has already been submitted and can no longer be edited." };
+    return { error: assignment.status === "expired" ? "The time to submit this claim is over." : "This audit has already been submitted and can no longer be edited." };
+  }
+  if (!(await canSubmit(assignment.cycle_id, assignment.branch_id))) {
+    return { error: "The time to submit this claim is over." };
   }
 
   const [{ data: questions }, { data: photoTypes }, { data: existingAnswers }, { data: existingPhotos }] =

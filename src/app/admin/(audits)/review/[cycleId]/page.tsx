@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { branchesToRefinalize } from "@/lib/reopenings";
 
 export default async function CycleReviewPage({
   params,
@@ -20,7 +21,9 @@ export default async function CycleReviewPage({
     supabase.from("self_audit_branch_operation_progress").select("branch_id, status").eq("cycle_id", cycleId),
   ]);
 
-  const finalizedBranchIds = new Set((results ?? []).map((r) => r.branch_id));
+  // Reopened after it was finalized, with new work: to be reviewed and finalized again.
+  const again = await branchesToRefinalize(cycleId);
+  const finalizedBranchIds = new Set((results ?? []).map((r) => r.branch_id).filter((id) => !again.has(`${cycleId}:${id}`)));
   const opsStatusByBranch = new Map((opsProgress ?? []).map((p) => [p.branch_id, p.status]));
 
   const statsByBranch = new Map<string, { submitted: number; reviewed: number; total: number }>();
