@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { queueBranches, requireQueueAccess } from "@/lib/queue/server";
 import { saudiDate } from "@/lib/queue/core";
+import { canUploadAppointments } from "@/lib/queue/appointments";
 import { AppointmentsImport } from "@/components/queue/appointments-import";
 import { AddAppointment, DeleteAppointment } from "@/components/queue/add-appointment";
 
@@ -9,7 +10,8 @@ const DAY = 24 * 3600_000;
 
 /**
  * The day's appointments from the DMS sheet (by branch, by time), with who has arrived (joined the queue as that
- * appointment). Warranty officers also upload the sheet or read the newest e-mail here.
+ * appointment). Warranty officers (every branch) and a branch's reception / service managers (their branch) upload the sheet
+ * here; officers also read the newest e-mail. The latest file is kept.
  */
 export default async function QueueAppointmentsPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   const a = await requireQueueAccess();
@@ -23,15 +25,22 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
   const ids = mine.map((b) => b.id);
   // Service advisors and queue (reception) managers add appointments made by hand.
   const canAdd = !a.user.viewOnly && a.role !== "parts_advisor" && a.role !== "receptionist";
+  const canUpload = canUploadAppointments(a);
   const [{ data: appts }, { data: imports }] = await Promise.all([
     ids.length
       ? admin.from("self_audit_queue_appointments").select("*").in("branch_id", ids).eq("appt_date", date).order("appt_time", { nullsFirst: false })
       : Promise.resolve({ data: [] as never[] }),
-    a.admin
-      ? admin.from("self_audit_queue_appointment_imports").select("source, file_name, subject, received_at, rows, imported_at").order("imported_at", { ascending: false }).limit(5)
+    canUpload
+      ? (a.admin
+          ? admin.from("self_audit_queue_appointment_imports").select("*")
+          : admin.from("self_audit_queue_appointment_imports").select("*").or(`branch_id.is.null,branch_id.eq.${a.branchId}`)
+        )
+          .order("imported_at", { ascending: false })
+          .limit(5)
       : Promise.resolve({ data: [] as never[] }),
   ]);
   const list = appts ?? [];
+  const latest = (imports ?? [])[0] ?? null;
   const { data: arrived } = list.length
     ? await admin.from("self_audit_queue_tickets").select("appointment_id, ticket_number, status").in("appointment_id", list.map((x) => x.id))
     : { data: [] as { appointment_id: string | null; ticket_number: string | null; status: string }[] };
@@ -48,20 +57,39 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canAdd && mine.length > 0 && <AddAppointment branches={mine.map((b) => ({ id: b.id, name: b.name }))} defaultBranchId={mine[0].id} defaultDate={today} />}
-          {a.admin && !a.user.viewOnly && <AppointmentsImport />}
+          {canUpload && <AppointmentsImport mail={a.admin} branch={a.admin ? null : a.branchId} />}
         </div>
       </div>
 
-      {a.admin && (imports ?? []).length > 0 && (
-        <div className="rounded-2xl bg-white p-3 text-xs text-neutral-600 shadow-sm ring-1 ring-neutral-200/70">
-          <span className="font-semibold text-neutral-800">Last imports: </span>
-          {(imports ?? []).map((i, n) => (
-            <span key={n}>
-              {n > 0 && " · "}
-              {i.source === "mail" ? "e-mail" : "upload"} {i.file_name ?? ""} ({i.rows}) {when(i.imported_at)}
+      {latest && (
+        <div className="rounded-2xl bg-white p-4 text-sm text-neutral-600 shadow-sm ring-1 ring-neutral-200/70">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <span className="font-semibold text-neutral-900">Latest file: </span>
+              {latest.file_name ?? "Appointments"} · {latest.rows} appointments · {latest.source === "mail" ? "from the e-mail" : `uploaded by ${latest.imported_by_name ?? "—"}`} · {when(latest.imported_at)}
+              {a.admin && ` · ${latest.branch_id ? (branches.find((b) => b.id === latest.branch_id)?.name ?? "one branch") : "all branches"}`}
             </span>
-          ))}
+            {latest.storage_path && (a.admin || latest.branch_id === a.branchId) && (
+              <a href={`/api/queue/appointments/file?id=${latest.id}`} className="rounded-lg border border-neutral-200 px-3 py-1.5 font-semibold text-neutral-800 hover:border-brand">
+                Download
+              </a>
+            )}
+          </div>
+          {(imports ?? []).length > 1 && (
+            <p className="mt-2 text-xs text-neutral-500">
+              Before:{" "}
+              {(imports ?? []).slice(1).map((i, n) => (
+                <span key={i.id}>
+                  {n > 0 && " · "}
+                  {i.source === "mail" ? "e-mail" : "upload"} {i.file_name ?? ""} ({i.rows}) {when(i.imported_at)}
+                </span>
+              ))}
+            </p>
+          )}
         </div>
+      )}
+      {canUpload && date === today && list.length === 0 && (
+        <p className="rounded-2xl bg-amber-50 p-4 text-sm font-medium text-amber-900 ring-1 ring-amber-200">No appointments for today in the portal - upload today&apos;s sheet so customers are recognised when they arrive.</p>
       )}
 
       <div className="flex flex-wrap items-center gap-2">

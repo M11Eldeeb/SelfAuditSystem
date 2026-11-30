@@ -1,13 +1,14 @@
 "use server";
 
-// Customer queue appointments (the DMS "Appointment Detail" sheet): a warranty officer uploads it, or reads the newest
+// Customer queue appointments (the DMS "Appointment Detail" sheet): a warranty officer (every branch) or a branch's reception /
+// service manager (their branch) uploads it; an officer reads the newest
 // e-mail now (it is also read every hour by the daily job); advisors and queue managers add appointments by hand.
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getQueueAccess } from "@/lib/queue/server";
 import { normalizeMobile, saudiDate } from "@/lib/queue/core";
-import { importLatestAppointmentsMail, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult, verifyByAppointments } from "@/lib/queue/appointments";
+import { canUploadAppointments, importLatestAppointmentsMail, keepAppointmentsFile, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult, verifyByAppointments } from "@/lib/queue/appointments";
 
 async function officer() {
   const a = await getQueueAccess();
@@ -16,21 +17,29 @@ async function officer() {
 }
 
 export async function uploadAppointments(formData: FormData): Promise<{ rows?: number; skipped?: number; error?: string }> {
-  const a = await officer();
+  const a = await getQueueAccess();
+  if (!a || !canUploadAppointments(a)) return { error: "Only warranty officers, reception managers and service managers upload appointments." };
+  const onlyBranch = a.admin ? null : a.branchId;
   const file = formData.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose the appointments Excel file." };
   if (!/\.xlsx$/i.test(file.name)) return { error: "The file must be an Excel .xlsx file." };
   if (file.size > 10 * 1024 * 1024) return { error: "The file is larger than 10 MB." };
   let rows;
+  let bytes: ArrayBuffer;
   try {
-    rows = await parseAppointmentsSheet(await file.arrayBuffer());
+    bytes = await file.arrayBuffer();
+    rows = await parseAppointmentsSheet(bytes);
   } catch {
     return { error: "This file could not be read as an Excel sheet." };
   }
   if (!rows.length) return { error: "No appointments found - expected the DMS Appointment Detail sheet (Wip No, Start Date, Time In, Telephone Number…)." };
-  const r = await saveAppointments(rows, "upload");
+  const r = await saveAppointments(rows, "upload", onlyBranch);
   if (r.error) return { error: r.error };
-  await createAdminClient().from("self_audit_queue_appointment_imports").insert({ source: "upload", file_name: file.name.slice(0, 200), rows: r.saved, imported_by: a.user.id });
+  if (!r.saved) return { error: onlyBranch ? "This file has no appointments of your branch." : "No appointment of a known branch in this file." };
+  const storage_path = await keepAppointmentsFile(bytes, onlyBranch);
+  await createAdminClient()
+    .from("self_audit_queue_appointment_imports")
+    .insert({ source: "upload", file_name: file.name.slice(0, 200), rows: r.saved, imported_by: a.user.id, imported_by_name: a.user.full_name || a.user.email, branch_id: onlyBranch, storage_path });
   revalidatePath("/queue/appointments");
   return { rows: r.saved, skipped: r.skipped };
 }

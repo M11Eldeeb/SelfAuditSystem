@@ -98,8 +98,8 @@ export interface Database {
         Relationships: [];
       };
       self_audit_queue_appointment_imports: {
-        Row: { id: string; source: "mail" | "upload"; gmail_message_id: string | null; subject: string | null; file_name: string | null; received_at: string | null; rows: number; imported_by: string | null; imported_at: string };
-        Insert: { id?: string; source: "mail" | "upload"; gmail_message_id?: string | null; subject?: string | null; file_name?: string | null; received_at?: string | null; rows?: number; imported_by?: string | null; imported_at?: string };
+        Row: { id: string; source: "mail" | "upload"; gmail_message_id: string | null; subject: string | null; file_name: string | null; received_at: string | null; rows: number; imported_by: string | null; imported_at: string; branch_id: string | null; storage_path: string | null; imported_by_name: string | null };
+        Insert: { id?: string; source: "mail" | "upload"; gmail_message_id?: string | null; subject?: string | null; file_name?: string | null; received_at?: string | null; rows?: number; imported_by?: string | null; imported_at?: string; branch_id?: string | null; storage_path?: string | null; imported_by_name?: string | null };
         Update: Partial<Database["public"]["Tables"]["self_audit_queue_appointment_imports"]["Insert"]>;
         Relationships: [];
       };

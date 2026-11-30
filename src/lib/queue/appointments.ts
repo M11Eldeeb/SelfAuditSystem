@@ -5,6 +5,7 @@ import { fetchLatestMailSpreadsheet, getInvoicingConnection } from "@/lib/invoic
 import { JIAD_DEALER_CODE_SUFFIX_MAP } from "@/lib/parse-claims";
 import { dealerCodeOf } from "@/lib/complaints/codes";
 import { normalizeMobile } from "@/lib/queue/core";
+import type { QueueAccess } from "@/lib/queue/server";
 
 /**
  * The DMS appointments sheet ("Appointment Detail ..."): a header row (COMPANY, COMPANY Name, ..., Wip No, Start Date,
@@ -141,8 +142,24 @@ export async function parseAppointmentsSheet(bytes: Buffer | ArrayBuffer): Promi
   return out;
 }
 
-/** Saves the rows (one per branch + WIP + date; a later file updates the same appointment). Returns rows saved. */
-export async function saveAppointments(rows: ParsedAppointment[], source: "mail" | "upload"): Promise<{ saved: number; skipped: number; error?: string }> {
+export const APPOINTMENT_BUCKET = "queue-appointments";
+
+/** Who uploads the appointments sheet: the warranty officers (every branch), and a branch's reception and service managers (their branch). */
+export const canUploadAppointments = (a: QueueAccess) => !a.user.viewOnly && (a.admin || (a.role === "manager" && !a.allBranches && !!a.branchId));
+
+/** Keeps the file: the latest one for every branch, or of one branch (the one before is replaced). Null when it could not be kept. */
+export async function keepAppointmentsFile(bytes: ArrayBuffer | Buffer, branchId: string | null): Promise<string | null> {
+  const path = `latest/${branchId ?? "all"}.xlsx`;
+  const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  const { error } = await createAdminClient().storage.from(APPOINTMENT_BUCKET).upload(path, body, { contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", upsert: true });
+  return error ? null : path;
+}
+
+/**
+ * Saves the rows (one per branch + WIP + date; a later file updates the same appointment), of `onlyBranch` when given.
+ * Returns rows saved.
+ */
+export async function saveAppointments(rows: ParsedAppointment[], source: "mail" | "upload", onlyBranch: string | null = null): Promise<{ saved: number; skipped: number; error?: string }> {
   const admin = createAdminClient();
   const { data: branches } = await admin.from("self_audit_branches").select("id, code");
   const idByCode = new Map((branches ?? []).map((b) => [b.code.toUpperCase(), b.id]));
@@ -153,7 +170,7 @@ export async function saveAppointments(rows: ParsedAppointment[], source: "mail"
   for (const { dealer, ...r } of rows) {
     const branch_id = idByCode.get(JIAD_DEALER_CODE_SUFFIX_MAP[dealer] ?? "");
     const key = `${branch_id}|${r.wip_no}|${r.appt_date}`;
-    if (!branch_id || seen.has(key)) {
+    if (!branch_id || (onlyBranch && branch_id !== onlyBranch) || seen.has(key)) {
       skipped++;
       continue;
     }
@@ -231,8 +248,10 @@ export async function importLatestAppointmentsMail(opts: { force?: boolean; user
     if (!rows.length) return { status: "error", error: `No appointments found in "${mail.fileName}" (expected the DMS Appointment Detail sheet).` };
     const r = await saveAppointments(rows, "mail");
     if (r.error) return { status: "error", error: r.error };
+    const storage_path = await keepAppointmentsFile(mail.bytes, null);
     await admin.from("self_audit_queue_appointment_imports").insert({
       source: "mail",
+      storage_path,
       gmail_message_id: mail.messageId,
       subject: mail.subject.slice(0, 300),
       received_at: mail.receivedAt,
