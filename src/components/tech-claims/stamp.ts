@@ -282,13 +282,14 @@ export async function videoLengthFromFile(file: File): Promise<number | null> {
   }
 }
 
-const VIDEO_LONG_SIDE = 960; // 540p: still sharp enough to read a part, and about 1.8x fewer pixels to encode than 720p (the stamping is what takes the time)
+const VIDEO_LONG_SIDE = 854; // 480p: still clear enough to see a part, and fewer pixels to draw and encode (the stamping is what takes the time)
+const VIDEO_FPS = 24; // 30 / 60 fps phone videos: fewer frames to stamp and send, still smooth
 
 /** Every stamped video is kept to 30 MB or less - quick to send even on a weak connection. */
 export const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
 const AUDIO_BITRATE = 96_000;
 
-const VIDEO_MAX_BITRATE = 900_000; // 540p evidence video: clear enough, about half the bytes of the 1.8 Mbit/s used before
+const VIDEO_MAX_BITRATE = 650_000; // 480p / 24 fps evidence video: about 2.8 MB for 30 s (a 90 MB phone video comes out under 5 MB)
 const VIDEO_SLOW_FLOOR = 500_000; // never below this just because the connection is weak
 const SEND_TARGET_SECONDS = 60; // aim to send a video in about a minute at this phone's own sending speed
 
@@ -327,7 +328,7 @@ function pictureProbe() {
 
 /**
  * Fast path: the phone's hardware video decoder and encoder (WebCodecs, via Mediabunny) - every frame is drawn with
- * the stamp and re-encoded to 720p H.264, typically several times faster than the video lasts. Null when this phone's
+ * the stamp and re-encoded to 480p H.264, typically several times faster than the video lasts. Null when this phone's
  * browser cannot do it (the caller then uses the slower replay method).
  */
 export async function stampVideoFast(file: File, who: string, onProgress: (pct: number) => void, startAt?: Date, squeeze = 1, problem: Problem = { text: "" }): Promise<File | null> {
@@ -369,7 +370,7 @@ export async function stampVideoFast(file: File, who: string, onProgress: (pct: 
         fit: "contain",
         codec: "avc",
         bitrate: videoBitrate(seconds, squeeze),
-        frameRate: 30, // 60 fps phone videos: half the frames to stamp and send
+        frameRate: VIDEO_FPS,
         forceTranscode: true,
         allowTransformationMetadata: false,
         hardwareAcceleration: "prefer-hardware",
@@ -420,7 +421,7 @@ export async function stampVideoFast(file: File, who: string, onProgress: (pct: 
 
 /**
  * A video with the stamp burned in - the fast hardware path when the phone supports it, else the replay method. When the
- * phone cannot open the video at all (e.g. HEVC / HDR from the gallery), it is first converted to 720p H.264 in
+ * phone cannot open the video at all (e.g. HEVC / HDR from the gallery), it is first converted to 480p H.264 in
  * software (ffmpeg.wasm) and that copy is stamped, still with the original recording date.
  */
 export async function stampVideo(file: File, who: string, onProgress: (pct: number) => void, at?: Date, opts?: { concurrent?: boolean }): Promise<File> {
@@ -501,7 +502,7 @@ const FFMPEG_CORE = "/ffmpeg";
  * Software conversion to H.264 + AAC MP4 - decodes what the phone's own decoder cannot (HEVC, HDR, ...). Slightly lower
  * quality than the normal path (960 px long side) so a phone converts faster and with less memory.
  */
-const SOFT_LONG_SIDE = 960;
+const SOFT_LONG_SIDE = VIDEO_LONG_SIDE;
 
 /** The stamp as a small transparent-backed PNG (drawn by the browser, same look as on photos) that ffmpeg lays over the video. */
 async function stampBadge(minSide: number, lines: string[]): Promise<{ png: Uint8Array; pad: number }> {
@@ -568,7 +569,7 @@ export async function videoMeta(file: File): Promise<{ w: number; h: number; sec
 
 /**
  * Last-resort stamp for phones that have neither a hardware video encoder (WebCodecs) nor a working replay (the picture
- * comes out black, e.g. Firefox on Android): ffmpeg.wasm converts the video to 720p H.264 and lays the stamp over it in
+ * comes out black, e.g. Firefox on Android): ffmpeg.wasm converts the video to 480p H.264 and lays the stamp over it in
  * ONE pass - no phone video decoder or canvas capture is involved. The result is kept under 30 MB.
  */
 async function stampVideoSoftware(file: File, who: string, onProgress: (pct: number) => void, at?: Date): Promise<File> {
@@ -602,7 +603,7 @@ async function toH264(file: File, onProgress: (pct: number) => void, opts?: { ba
     const ext = (file.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
     const inName = `in.${ext}`;
     await ffmpeg.writeFile(inName, await fetchFile(file));
-    const scaleFilter = `scale=w='min(${SOFT_LONG_SIDE},iw)':h='min(${SOFT_LONG_SIDE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30`;
+    const scaleFilter = `scale=w='min(${SOFT_LONG_SIDE},iw)':h='min(${SOFT_LONG_SIDE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=${VIDEO_FPS}`;
     let code: number;
     if (opts) {
       // Convert and stamp in one pass; the bit-rate cap keeps a long video under the size limit.
@@ -759,7 +760,7 @@ async function stampVideoReplay(file: File, who: string, onProgress: (pct: numbe
     const ctx = mode === "2d" ? canvas.getContext("2d")! : null;
     const glr = mode === "gl" ? glRenderer(canvas, video, [fmt(start), who]) : null;
 
-    const stream = canvas.captureStream(30);
+    const stream = canvas.captureStream(VIDEO_FPS);
     // Sound: through an audio graph that is not connected to the speaker.
     let audio: AudioContext | null = null;
     try {

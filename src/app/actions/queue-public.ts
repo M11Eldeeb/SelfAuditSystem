@@ -4,8 +4,9 @@
 // "find my ticket" by mobile and the branch TV. Each action reads or changes only what that page needs; the TV never
 // gets customer names or mobiles.
 
+import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { branchReceiving } from "@/lib/queue/server";
+import { branchReceiving, getQueueAccess } from "@/lib/queue/server";
 import { breakEndsAt, estimateWait, type Receiving } from "@/lib/queue/hours";
 import { DAY_MS, createTicket, findAppointment, isUuid, openBranch, wipDigits, type AppointmentInfo as Info, type AppointmentMatch, type JoinInput } from "@/lib/queue/join";
 import { normalizeMobile, startOfSaudiDay, type QueueTicket } from "@/lib/queue/core";
@@ -13,10 +14,38 @@ import { normalizeMobile, startOfSaudiDay, type QueueTicket } from "@/lib/queue/
 const ACTIVE = ["waiting", "called", "in_service"] as const;
 export type AppointmentInfo = Info;
 
+// The lookups by mobile or WIP number answer anyone on the internet, so one address may ask only so often: enough for a
+// busy branch's Wi-Fi (each customer joining asks about 3 times), far too slow to go through mobile or WIP numbers one by
+// one and collect customers' names. The reception desk (signed in) is not counted.
+const LOOKUP_LIMIT = 90;
+const LOOKUP_WINDOW_MS = 10 * 60_000;
+const TOO_MANY = "Too many tries from this network - please wait a few minutes or ask the reception. · محاولات كثيرة، انتظر قليلًا أو اسأل الاستقبال.";
+
+async function lookupAllowed(): Promise<boolean> {
+  if (await getQueueAccess().catch(() => null)) return true;
+  const h = await headers();
+  const ip = (h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0] ?? "").trim();
+  if (!ip) return true;
+  const key = `queue-lookup:${ip}`;
+  const admin = createAdminClient();
+  const { count, error } = await admin
+    .from("self_audit_login_failures")
+    .select("id", { count: "exact", head: true })
+    .eq("key", key)
+    .gte("at", new Date(Date.now() - LOOKUP_WINDOW_MS).toISOString());
+  if (!error && (count ?? 0) >= LOOKUP_LIMIT) return false; // the limit never blocks anyone because of its own error
+  await admin.from("self_audit_login_failures").insert({ key }).then(
+    () => undefined,
+    () => undefined,
+  );
+  if (Math.random() < 0.02) await admin.from("self_audit_login_failures").delete().like("key", "queue-lookup:%").lt("at", new Date(Date.now() - 86_400_000).toISOString()).then(() => undefined, () => undefined);
+  return true;
+}
+
 /** Before joining: a ticket this mobile already has in the branch (active, or held in the last 24 hours). */
 export async function checkExistingTicket(branchId: string, mobileRaw: string): Promise<{ type: "active" | "held"; id: string; ticketNumber: string } | null> {
   const mobile = normalizeMobile(mobileRaw);
-  if (!mobile || !(await openBranch(branchId))) return null;
+  if (!mobile || !(await openBranch(branchId)) || !(await lookupAllowed())) return null;
   const admin = createAdminClient();
   const { data: active } = await admin
     .from("self_audit_queue_tickets")
@@ -44,7 +73,7 @@ export async function checkExistingTicket(branchId: string, mobileRaw: string): 
 /** A returning customer: the name on their latest ticket (any branch, last year), to fill in at the kiosk. */
 export async function knownCustomerName(mobileRaw: string): Promise<string | null> {
   const mobile = normalizeMobile(mobileRaw);
-  if (!mobile) return null;
+  if (!mobile || !(await lookupAllowed())) return null;
   const { data } = await createAdminClient()
     .from("self_audit_queue_tickets")
     .select("customer_name")
@@ -58,7 +87,7 @@ export async function knownCustomerName(mobileRaw: string): Promise<string | nul
 
 /** The kiosk, when "Appointment" is chosen: is there one today for this mobile (or this WIP number)? */
 export async function lookupAppointment(branchId: string, mobileRaw: string, wipRaw?: string): Promise<AppointmentMatch> {
-  if (!(await openBranch(branchId))) return { status: "none" };
+  if (!(await openBranch(branchId)) || !(await lookupAllowed())) return { status: "none" };
   return (await findAppointment(branchId, normalizeMobile(mobileRaw), wipDigits(wipRaw ?? ""))).match;
 }
 
@@ -129,6 +158,7 @@ export async function findTicketsByMobile(mobileRaw: string): Promise<{
 }> {
   const mobile = normalizeMobile(mobileRaw);
   if (!mobile) return { error: "Enter a Saudi mobile number (5X XXX XXXX). · أدخل رقم جوال صحيح.", active: [], held: [] };
+  if (!(await lookupAllowed())) return { error: TOO_MANY, active: [], held: [] };
   const admin = createAdminClient();
   const [{ data: active }, { data: held }, { data: branches }] = await Promise.all([
     admin.from("self_audit_queue_tickets").select("id, ticket_number, branch_id").eq("mobile", mobile).in("status", [...ACTIVE]).order("queue_entry_at", { ascending: false }).limit(10),
