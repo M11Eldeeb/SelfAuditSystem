@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanSchedule, saudiNow, type Receiving } from "@/lib/queue/hours";
 import { branchReceiving, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
 import { branchTeam, quickServiceToday, quickShare, type TeamMember } from "@/lib/queue/presence-server";
+import { modelOfVin } from "@/lib/queue/join";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 
@@ -220,6 +221,54 @@ export async function pinTicket(ticketId: string, on: boolean): Promise<{ error?
   const a = await access();
   if (a.role !== "manager" || a.user.viewOnly) return { error: "Only the queue manager changes the order." };
   return update(a, ticketId, ["waiting"], { pinned_at: on ? new Date().toISOString() : null });
+}
+
+export type TicketAppointment = {
+  date: string;
+  time: string | null;
+  wip: string;
+  name: string | null;
+  mobile: string | null;
+  vin: string | null;
+  model: string | null;
+  registration: string | null;
+  mileage: string | null;
+  description: string | null;
+  advisor: string | null;
+  code: string | null;
+  status: string | null;
+  source: "mail" | "upload" | "manual";
+  addedBy: string | null;
+};
+
+/** The appointment a ticket came for (as booked), with the vehicle from Open WIPs: for the advisor serving the customer. */
+export async function ticketAppointment(ticketId: string): Promise<TicketAppointment | null> {
+  const tk = await ticketFor(await access(), ticketId);
+  if (!tk?.appointment_id) return null;
+  const admin = createAdminClient();
+  const { data: a } = await admin.from("self_audit_queue_appointments").select("*").eq("id", tk.appointment_id).eq("branch_id", tk.branch_id).maybeSingle();
+  if (!a) return null;
+  const [{ data: w }, model] = await Promise.all([
+    admin.from("self_audit_open_wips").select("model, registration, mileage, vin").eq("branch_id", tk.branch_id).eq("wip_no", a.wip_no).limit(1).maybeSingle(),
+    modelOfVin(a.vin),
+  ]);
+  return {
+    date: a.appt_date,
+    time: a.appt_time ? a.appt_time.slice(0, 5) : null,
+    wip: a.wip_no,
+    name: a.customer_name,
+    mobile: a.mobile,
+    vin: a.vin ?? w?.vin ?? null,
+    model: model ?? w?.model ?? null,
+    registration: w?.registration ?? null,
+    mileage: w?.mileage != null ? String(w.mileage) : null,
+    description: a.description,
+    advisor: a.service_reception,
+    code: a.appointment_code,
+    status: a.status_text,
+    source: a.source,
+    addedBy: a.created_by_name,
+  };
 }
 
 /** The appointment the customer says they have: verified by the advisor (or manager), or not there - then a walk-in. */

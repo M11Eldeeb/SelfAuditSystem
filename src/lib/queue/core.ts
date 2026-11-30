@@ -46,6 +46,7 @@ export type QueueTicket = {
   added_by?: string | null;
   added_by_name?: string | null;
   /** Says they have an appointment, but it is not in the DMS sheet (yet): the advisor verifies it. */
+  appointment_id?: string | null;
   appointment_unverified?: boolean | null;
   appointment_checked_at?: string | null;
   appointment_checked_by?: string | null;

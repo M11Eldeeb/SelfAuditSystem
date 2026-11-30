@@ -60,7 +60,7 @@ function servicesOf(description: string | null): WipServiceType[] {
 const cleanName = (n: string | null) => (n ?? "").replace(/^(mr|mrs|miss|ms|messrs|dr)\.?\s+/i, "").replace(/\s+/g, " ").trim() || null;
 
 /** The vehicle's model from the portal's own data (Open WIPs, then warranty claims), when the VIN is there. */
-async function modelOfVin(vin: string | null): Promise<string | null> {
+export async function modelOfVin(vin: string | null): Promise<string | null> {
   if (!vin || vin.length < 11) return null;
   const admin = createAdminClient();
   const [{ data: w }, { data: c }] = await Promise.all([

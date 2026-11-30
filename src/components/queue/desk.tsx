@@ -15,8 +15,10 @@ import {
   saveTicketNotes,
   serveTicket,
   takeBack,
+  ticketAppointment,
   transferToManager,
   type DeskBoard,
+  type TicketAppointment,
 } from "@/app/actions/queue";
 import { MODE_LABEL, callOrder, lateMinutes, minutesSince, serviceText, type QueueTicket } from "@/lib/queue/core";
 import { usePolling } from "./alerts";
@@ -465,6 +467,7 @@ function Session({
           value={`${minutesSince(tk.queue_entry_at, now)} min ago${tk.wip_number ? ` · WIP ${tk.wip_number}` : ""}`}
         />
       </div>
+      {tk.appointment_id && <AppointmentCard key={tk.appointment_id} tk={tk} />}
       <CustomerAdded tk={tk} />
       <label className="mb-5 block">
         <span className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-800">
@@ -508,6 +511,74 @@ function Session({
         </button>
       </div>
     </div>
+  );
+}
+
+/** The customer's appointment as it was booked, and the vehicle: read once, when the customer is called. */
+function AppointmentCard({ tk }: { tk: QueueTicket }) {
+  const [state, setState] = useState<{ a: TicketAppointment | null; failed?: boolean } | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    ticketAppointment(tk.id).then(
+      (a) => live && setState({ a }),
+      () => live && setState({ a: null, failed: true })
+    );
+    return () => {
+      live = false;
+    };
+  }, [tk.id, again]);
+  if (state && !state.a && !state.failed) return null; // the appointment was removed meanwhile
+  const a = state?.a;
+  const rows: [string, string | null | undefined, boolean?][] = a
+    ? [
+        ["WIP", a.wip, true],
+        ["Vehicle", a.model],
+        ["Plate", a.registration, true],
+        ["VIN", a.vin, true],
+        ["Mileage", a.mileage ? `${Number(a.mileage.replace(/\D/g, "")).toLocaleString("en-US")} km` : null],
+        ["Booked for", a.description],
+        ["Booked name", a.name && a.name.trim().toLowerCase() !== tk.customer_name.trim().toLowerCase() ? a.name : null],
+        ["Booked mobile", a.mobile && a.mobile !== tk.mobile ? a.mobile : null, true],
+        ["Service advisor booked", a.advisor],
+        ["Appointment code", a.code, true],
+        ["Status in DMS", a.source === "manual" ? null : a.status],
+        ["Added by", a.source === "manual" ? a.addedBy : null],
+      ]
+    : [];
+  return (
+    <section className="mb-5 overflow-hidden rounded-xl ring-1 ring-emerald-200">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 bg-emerald-600 px-4 py-2.5 text-white">
+        <h3 className="text-sm font-bold">
+          Appointment{" "}
+          <span className="font-normal" dir="rtl">
+            · موعد
+          </span>
+        </h3>
+        {(a?.time || tk.appointment_at) && <span className="text-lg font-bold tabular-nums">{a?.time ?? apptTime(tk.appointment_at!)}</span>}
+      </div>
+      {!state ? (
+        <p className="px-4 py-3 text-sm text-neutral-500">Loading the appointment…</p>
+      ) : state.failed ? (
+        <p className="px-4 py-3 text-sm text-red-700">
+          Could not load the appointment.{" "}
+          <button type="button" onClick={() => setAgain((n) => n + 1)} className="font-semibold underline">
+            Try again
+          </button>
+        </p>
+      ) : (
+        <dl className="grid gap-x-4 gap-y-2 bg-emerald-50/40 px-4 py-3 text-sm sm:grid-cols-2">
+          {rows
+            .filter(([, v]) => v)
+            .map(([l, v, ltr]) => (
+              <div key={l} className={l === "Booked for" ? "sm:col-span-2" : ""}>
+                <dt className="text-xs text-neutral-500">{l}</dt>
+                <dd className="font-semibold break-words text-neutral-900">{ltr ? <bdi dir="ltr">{v}</bdi> : v}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+    </section>
   );
 }
 
