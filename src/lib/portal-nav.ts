@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { branchHasSubDealer } from "@/lib/dashboard/sub-dealer-access";
 import { isReception, isReceptionManager } from "@/lib/reception";
 import { getQueueAccess, queueBranches, type QueueAccess, type QueueBranch } from "@/lib/queue/server";
+import { SPARE_PARTS_OPEN } from "@/lib/queue/core";
 import { QUEUE_GROUP } from "@/lib/rail";
 
 /**
@@ -92,7 +93,7 @@ export function queueLinks(a: QueueAccess, branches: QueueBranch[]): NavLink[] {
       const desk = a.role !== "receptionist";
       if (a.role === "receptionist" || a.role === "manager") links.push({ href: `${base}/reception`, label: "Reception" });
       if (desk && a.role !== "parts_advisor") links.push({ href: base, label: "Service desk" });
-      if (desk && a.role !== "advisor") links.push({ href: `${base}/parts`, label: "Spare parts desk" });
+      if (desk && a.role !== "advisor" && (SPARE_PARTS_OPEN || a.role === "parts_advisor")) links.push({ href: `${base}/parts`, label: "Spare parts desk" });
       if (desk) links.push({ href: `${base}/analytics`, label: "Queue analytics" });
       if (a.role === "manager") {
         links.push({ href: `${base}/customers`, label: "Customers" });

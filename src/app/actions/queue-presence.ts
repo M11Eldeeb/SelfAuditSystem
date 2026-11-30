@@ -5,6 +5,7 @@
 
 import { canUseBranch, branchReceiving, getQueueAccess, type QueueAccess } from "@/lib/queue/server";
 import { branchTeam, savePresence, withAdvisor, type QueueKind } from "@/lib/queue/presence-server";
+import { SPARE_PARTS_OPEN } from "@/lib/queue/core";
 import type { Presence } from "@/lib/queue/presence";
 
 type Status = "available" | "break" | "off";
@@ -17,7 +18,7 @@ const kindOfRole = (a: QueueAccess): QueueKind | null => (a.role === "advisor" ?
 export async function myPresence(): Promise<{ presence: Presence; name: string } | null> {
   const a = await getQueueAccess();
   const kind = a && kindOfRole(a);
-  if (!a || !kind || !a.branchId || a.user.viewOnly) return null;
+  if (!a || !kind || !a.branchId || a.user.viewOnly || (kind === "parts" && !SPARE_PARTS_OPEN)) return null;
   const [team, { receiving }] = await Promise.all([branchTeam(a.branchId, kind), branchReceiving(a.branchId)]);
   // Not asked on a day off, before the first customer time or after the last one.
   if (!receiving.open && receiving.why !== "break") return null;

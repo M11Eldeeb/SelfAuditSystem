@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkExistingTicket, joinQueue, knownCustomerName, lookupAppointment, rejoinHeldTicket, type AppointmentInfo } from "@/app/actions/queue-public";
-import { MODE_LABEL, WIP_LABEL, saudiDate, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, saudiDate, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 import { PublicShell, Spinner } from "./public-shell";
 import { useQueueLang } from "./alerts";
 import { QIcon, type QIconName } from "./icons";
@@ -19,7 +19,7 @@ const MODES: { value: ServiceMode; icon: QIconName }[] = [
   { value: "walk_in", icon: "walkin" },
   { value: "appointment", icon: "calendar" },
   { value: "inquiry", icon: "question" },
-  { value: "spare_parts", icon: "parts" },
+  ...(SPARE_PARTS_OPEN ? [{ value: "spare_parts" as const, icon: "parts" as const }] : []),
 ];
 
 type Step = "mobile" | "name" | "service" | "review" | "edit";

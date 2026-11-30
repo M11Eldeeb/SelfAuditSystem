@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { branchReceiving, requireQueueAccess, queueBranches } from "@/lib/queue/server";
 import { receivingText } from "@/lib/queue/hours";
 import { appointmentsSince, ticketsSince } from "@/lib/queue/pages";
-import { busyLevel, minutesSince, startOfSaudiDay } from "@/lib/queue/core";
+import { SPARE_PARTS_OPEN, busyLevel, minutesSince, startOfSaudiDay } from "@/lib/queue/core";
 import { AnalyticsView, daysParam } from "@/components/queue/analytics-view";
 
 const BUSY = { busy: "bg-red-500", moderate: "bg-amber-400", quiet: "bg-emerald-500" } as const;
@@ -84,9 +84,11 @@ export default async function QueueOverviewPage({ searchParams }: { searchParams
                 <Link href={`/queue/${b.queue_code}`} className="text-brand hover:underline">
                   Service desk
                 </Link>
-                <Link href={`/queue/${b.queue_code}/parts`} className="text-brand hover:underline">
-                  Spare parts
-                </Link>
+                {SPARE_PARTS_OPEN && (
+                  <Link href={`/queue/${b.queue_code}/parts`} className="text-brand hover:underline">
+                    Spare parts
+                  </Link>
+                )}
                 <Link href={`/queue/${b.queue_code}/settings`} className="text-brand hover:underline">
                   Working hours & settings
                 </Link>

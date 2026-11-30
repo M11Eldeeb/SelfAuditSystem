@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { SPARE_PARTS_OPEN } from "@/lib/queue/core";
 
 /** The tabs of one branch's queue pages (for head office, who reach a branch from the overview). */
 export function BranchTabs({ code, name, active, manager, role }: { code: string; name: string; active: string; manager: boolean; role: string }) {
   const tabs = [
     role !== "parts_advisor" && { href: `/queue/${code}`, key: "service", label: "Service desk" },
-    role !== "advisor" && { href: `/queue/${code}/parts`, key: "parts", label: "Spare parts" },
+    (SPARE_PARTS_OPEN || active === "parts") && role !== "advisor" && { href: `/queue/${code}/parts`, key: "parts", label: "Spare parts" },
     manager && { href: `/queue/${code}/reception`, key: "reception", label: "Reception" },
     { href: `/queue/${code}/analytics`, key: "analytics", label: "Analytics" },
     manager && { href: `/queue/${code}/customers`, key: "customers", label: "Customers" },

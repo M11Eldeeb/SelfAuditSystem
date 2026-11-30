@@ -2,6 +2,11 @@
 // customer" uses. Shared by the browser and the server.
 
 export type ServiceMode = "appointment" | "walk_in" | "inquiry" | "spare_parts";
+/**
+ * The spare parts queue is on hold (every branch): customers and the reception cannot choose it, its desk is out of the
+ * menus. Set to true to open it again.
+ */
+export const SPARE_PARTS_OPEN: boolean = false;
 export type WipServiceType = "general_repair" | "quick_service" | "vehicle_delivery";
 export type TicketStatus = "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled" | "held";
 export type Tier = "inquiry" | "appointment" | "vehicle_delivery" | "general_repair" | "quick_service";

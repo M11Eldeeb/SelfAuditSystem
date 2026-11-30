@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { addCustomer, cancelAdded, getReceptionBoard, type ReceptionBoard } from "@/app/actions/queue-reception";
 import { checkExistingTicket, knownCustomerName, lookupAppointment, rejoinHeldTicket, type AppointmentInfo } from "@/app/actions/queue-public";
-import { MODE_LABEL, WIP_LABEL, minutesSince, serviceText, type QueueTicket, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, minutesSince, serviceText, type QueueTicket, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 import { canJoin, receivingText } from "@/lib/queue/hours";
 import { usePolling, useQueueLang } from "./alerts";
 import { QIcon, type QIconName } from "./icons";
@@ -14,7 +14,7 @@ const MODES: { value: ServiceMode; icon: QIconName }[] = [
   { value: "walk_in", icon: "walkin" },
   { value: "appointment", icon: "calendar" },
   { value: "inquiry", icon: "question" },
-  { value: "spare_parts", icon: "parts" },
+  ...(SPARE_PARTS_OPEN ? [{ value: "spare_parts" as const, icon: "parts" as const }] : []),
 ];
 const WIPS: WipServiceType[] = ["quick_service", "general_repair", "vehicle_delivery"];
 const card = "rounded-2xl bg-white p-5 shadow-sm ring-1 ring-neutral-200/70";
@@ -174,9 +174,11 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
           <span>
             {t("Service advisors available", "مستشارو الخدمة المتاحون")}: <b className="text-neutral-900">{board.available.service}</b>
           </span>
-          <span>
-            {t("Parts advisors available", "مستشارو القطع المتاحون")}: <b className="text-neutral-900">{board.available.parts}</b>
-          </span>
+          {SPARE_PARTS_OPEN && (
+            <span>
+              {t("Parts advisors available", "مستشارو القطع المتاحون")}: <b className="text-neutral-900">{board.available.parts}</b>
+            </span>
+          )}
         </div>
         <button type="button" onClick={toggle} aria-label="Language" className="rounded-full bg-neutral-100 px-3 py-1 font-semibold text-neutral-800 hover:bg-neutral-200">
           {lang === "en" ? "ع" : "EN"}
