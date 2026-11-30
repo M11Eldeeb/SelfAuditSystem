@@ -274,10 +274,10 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
 
               {mode === "appointment" && !appt?.today && (
                 <div className="space-y-2 rounded-xl bg-neutral-50 p-3">
-                  <p className="text-sm text-neutral-600">{t("No appointment today for this mobile. Type the WIP number to find it.", "لا يوجد موعد اليوم لهذا الجوال. اكتب رقم WIP للبحث.")}</p>
+                  <p className="text-sm text-neutral-600">{t("No appointment today for this mobile. Type the WIP number (5 digits) to find it.", "لا يوجد موعد اليوم لهذا الجوال. اكتب رقم WIP (5 أرقام) للبحث.")}</p>
                   <div className="flex gap-2">
-                    <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" dir="ltr" placeholder="WIP" className={field} />
-                    <button type="button" disabled={!wip || !valid || looking} onClick={() => void findWip()} className="shrink-0 rounded-xl bg-neutral-900 px-5 font-semibold text-white disabled:opacity-40">
+                    <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 5))} inputMode="numeric" dir="ltr" placeholder="WIP" className={field} />
+                    <button type="button" disabled={wip.length !== 5 || !valid || looking} onClick={() => void findWip()} className="shrink-0 rounded-xl bg-neutral-900 px-5 font-semibold text-white disabled:opacity-40">
                       {t("Find", "بحث")}
                     </button>
                   </div>
@@ -315,7 +315,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
               <div className="grid grid-cols-[2fr_1fr] gap-2">
                 <button
                   type="submit"
-                  disabled={!canAdd || busy || closed || looking || !valid || !name.trim() || !mode || (needsService && !services.length) || (mode === "appointment" && !appt?.today && (!!appt || !apptTime))}
+                  disabled={!canAdd || busy || closed || looking || !valid || !name.trim() || !mode || (needsService && !services.length) || (mode === "appointment" && !appt?.today && (!!appt || !apptTime || wip.length !== 5))}
                   className="flex items-center justify-center gap-2 rounded-xl bg-brand px-6 py-4 text-base font-bold text-white hover:bg-brand-dark disabled:bg-neutral-300"
                 >
                   {busy && <Spinner />} {t("Add to the queue", "إضافة إلى الطابور")}

@@ -349,16 +349,13 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
             {modeButtons(true)}
             {mode === "appointment" && askWip && (
               <div className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
-                <p className="text-sm text-neutral-600">{t("We could not find an appointment for your mobile. Type the WIP number of your appointment.", "لم نجد موعداً لجوالك. اكتب رقم WIP الخاص بموعدك.")}</p>
+                <p className="text-sm text-neutral-600">{t("We could not find an appointment for your mobile. Type the WIP number of your appointment (5 digits).", "لم نجد موعداً لجوالك. اكتب رقم WIP الخاص بموعدك (5 أرقام).")}</p>
                 <div className="flex gap-2">
-                  <input value={wipNumber} onChange={(e) => setWipNumber(e.target.value.replace(/\D/g, "").slice(0, 12))} dir="ltr" inputMode="numeric" placeholder="WIP" className={field} />
-                  <button type="button" disabled={!wipNumber || busy} onClick={findByWip} className="shrink-0 rounded-2xl bg-neutral-900 px-6 text-lg font-semibold text-white disabled:opacity-40">
+                  <input value={wipNumber} onChange={(e) => setWipNumber(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP" className={field} />
+                  <button type="button" disabled={wipNumber.length !== 5 || busy} onClick={findByWip} className="shrink-0 rounded-2xl bg-neutral-900 px-6 text-lg font-semibold text-white disabled:opacity-40">
                     {busy ? <Spinner /> : t("Find", "بحث")}
                   </button>
                 </div>
-                <button type="button" disabled={busy} onClick={enterByHand} className="pt-1 text-start text-sm font-semibold text-brand underline underline-offset-2">
-                  {t("I don't have the WIP number - enter my appointment", "ليس لدي رقم WIP - إدخال الموعد يدوياً")}
-                </button>
               </div>
             )}
             {mode === "appointment" && manual && (
@@ -368,14 +365,14 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
                   <input type="time" value={apptTime} onChange={(e) => setApptTime(e.target.value)} dir="ltr" className={field} />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("WIP (optional)", "رقم WIP (اختياري)")}</span>
-                  <input value={wipNumber} onChange={(e) => setWipNumber(e.target.value.replace(/\D/g, "").slice(0, 12))} dir="ltr" inputMode="numeric" placeholder="WIP" className={field} />
+                  <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("WIP number (5 digits)", "رقم WIP (5 أرقام)")}</span>
+                  <input value={wipNumber} onChange={(e) => setWipNumber(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP" className={field} />
                 </label>
               </div>
             )}
             {needsWip && !askWip && serviceButtons}
             <div className={actions}>
-              <button type="button" disabled={!mode || (needsWip && !services.length) || (mode === "appointment" && (askWip || (manual && !apptTime)))} onClick={() => setStep("review")} className={primary}>
+              <button type="button" disabled={!mode || (needsWip && !services.length) || (mode === "appointment" && (askWip || (manual && (!apptTime || wipNumber.length !== 5))))} onClick={() => setStep("review")} className={primary}>
                 {t("Continue", "متابعة")}
               </button>
               {back("name")}
@@ -410,7 +407,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
                 {sheet && (sheet.model || sheet.vinTail) && <Line label={t("Vehicle", "المركبة")} value={`${sheet.model ?? "MG"}${sheet.vinTail ? ` · …${sheet.vinTail}` : ""}`} ltr />}
                 <Line label={t("Visit", "الزيارة")} value={label(MODE_LABEL[mode])} />
                 {mode === "appointment" && manual && <Line label={t("Appointment", "الموعد")} value={`${clock(apptTime)} · ${t("to be verified", "قيد التحقق")}`} />}
-                {mode === "appointment" && manual && wipNumber && <Line label={t("WIP number", "رقم WIP")} value={wipNumber} ltr />}
+                {mode === "appointment" && manual && <Line label={t("WIP number", "رقم WIP")} value={wipNumber} ltr />}
                 {needsWip && services.length > 0 && <Line label={t("Service", "الخدمة")} value={servicesText(services)} />}
                 {appt && /^\d/.test(appt.wip) && <Line label={t("WIP number", "رقم WIP")} value={appt.wip} ltr />}
                 {note.trim() && <Line label={t("Your note", "ملاحظتك")} value={note.trim()} />}

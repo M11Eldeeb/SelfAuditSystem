@@ -142,7 +142,11 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
   if (mode === "appointment") {
     if (match.status === "today" && row)
       appointment = { id: row.id, wip: row.wip_no, at: row.appt_time ? new Date(`${row.appt_date}T${row.appt_time.slice(0, 5)}:00+03:00`).toISOString() : null };
-    else if (match.status === "none" && manualTime) unverified = true;
+    else if (match.status === "none" && manualTime) {
+      // Without the sheet the WIP is what the advisor verifies the appointment by: mandatory, 5 digits.
+      if (!/^\d{5}$/.test(String(input.wipNumber ?? "").trim())) return { error: "Enter the WIP number of your appointment (5 digits). · أدخل رقم WIP الخاص بموعدك (5 أرقام)." };
+      unverified = true;
+    }
     else mode = "walk_in";
   }
   // What the customer changed from the appointment sheet (the advisor sees it).
