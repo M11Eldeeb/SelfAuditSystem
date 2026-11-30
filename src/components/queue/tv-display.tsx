@@ -20,17 +20,19 @@ async function announce(c: DisplayCall) {
 }
 
 /** The branch TV: the ticket being called (big), the latest calls and how many wait; each new call is chimed and spoken. */
-export function TvDisplay({ branch, qrSvg }: { branch: { id: string; name: string; name_ar: string | null }; qrSvg: string }) {
+/** `auto`: display only (?auto=1, a PC in kiosk mode) - the sound starts by itself, no button and never a mouse pointer. */
+export function TvDisplay({ branch, qrSvg, auto = false }: { branch: { id: string; name: string; name_ar: string | null }; qrSvg: string; auto?: boolean }) {
   const [calls, setCalls] = useState<DisplayCall[]>([]);
   const [waiting, setWaiting] = useState(0);
   const [receiving, setReceiving] = useState<Receiving | null>(null);
   const [flash, setFlash] = useState<DisplayCall | null>(null);
-  const [soundOn, setSoundOn] = useState(false);
+  const [soundOn, setSoundOn] = useState(auto);
+  const [pointer, setPointer] = useState(!auto);
   const [clock, setClock] = useState("");
   const seen = useRef<Set<string> | null>(null);
   const pending = useRef<DisplayCall[]>([]);
   const speaking = useRef(false);
-  const soundRef = useRef(false);
+  const soundRef = useRef(auto);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const run = useCallback(async () => {
@@ -80,6 +82,22 @@ export function TvDisplay({ branch, qrSvg }: { branch: { id: string; name: strin
     return () => clearInterval(id);
   }, []);
 
+  // The mouse pointer: hidden after 3 seconds without moving (display only: always).
+  useEffect(() => {
+    if (auto) return;
+    let id = setTimeout(() => setPointer(false), 3000);
+    const moved = () => {
+      setPointer(true);
+      clearTimeout(id);
+      id = setTimeout(() => setPointer(false), 3000);
+    };
+    window.addEventListener("mousemove", moved);
+    return () => {
+      window.removeEventListener("mousemove", moved);
+      clearTimeout(id);
+    };
+  }, [auto]);
+
   // Keeps the TV awake while the page is open (where supported).
   useEffect(() => {
     const nav = navigator as Navigator & { wakeLock?: { request: (k: "screen") => Promise<{ release: () => Promise<void> }> } };
@@ -111,7 +129,7 @@ export function TvDisplay({ branch, qrSvg }: { branch: { id: string; name: strin
   const history = calls.filter((c) => c.id !== current?.id);
 
   return (
-    <main dir="ltr" className="flex min-h-screen select-none flex-col overflow-hidden bg-[#0b0b0d] text-white">
+    <main dir="ltr" className={`flex min-h-screen select-none flex-col overflow-hidden bg-[#0b0b0d] text-white ${pointer ? "" : "cursor-none [&_*]:cursor-none!"}`}>
       <header className="flex items-center justify-between border-b border-white/10 px-[3vw] py-[2vh]">
         <div className="flex items-center gap-[1.5vw]">
           <Image src="/mg-logo.png" alt="MG" width={80} height={80} className="h-[7vh] w-[7vh] rounded-xl bg-white object-contain p-1" />
@@ -214,6 +232,7 @@ export function TvDisplay({ branch, qrSvg }: { branch: { id: string; name: strin
         <button
           type="button"
           onClick={startSound}
+          autoFocus
           className="fixed bottom-[3vh] left-1/2 z-50 -translate-x-1/2 rounded-2xl bg-white px-[2vw] py-[1.5vh] text-[2.6vh] font-bold text-black shadow-2xl"
         >
           🔊 Tap to start sound · <span dir="rtl">اضغط لتشغيل الصوت</span>
