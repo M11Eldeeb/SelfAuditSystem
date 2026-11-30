@@ -45,6 +45,10 @@ export type QueueTicket = {
   /** Added at the reception desk, by whom. */
   added_by?: string | null;
   added_by_name?: string | null;
+  /** Says they have an appointment, but it is not in the DMS sheet (yet): the advisor verifies it. */
+  appointment_unverified?: boolean | null;
+  appointment_checked_at?: string | null;
+  appointment_checked_by?: string | null;
 };
 
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };

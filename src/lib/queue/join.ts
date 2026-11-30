@@ -108,6 +108,8 @@ export type JoinInput = {
   /** One or more: Quick Service and General Repair may go together; vehicle delivery is on its own. */
   services?: string[];
   wipNumber?: string | null;
+  /** "HH:MM": an appointment today that the sheet does not have (yet), as the customer says it - to be verified. */
+  appointmentTime?: string | null;
   /** Anything the customer added for the advisor. */
   note?: string | null;
 };
@@ -131,12 +133,16 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
   // The queue order uses one service: General Repair when it is there, else the one chosen.
   const wip: WipServiceType | null = services.includes("general_repair") ? "general_repair" : services[0] ?? null;
   const note = String(input.note ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
-  // An appointment counts only when the sheet has one today for this mobile / WIP; else the customer is a walk-in.
+  // An appointment counts when the sheet has one today for this mobile / WIP. Not in the sheet at all (it is a day old): the
+  // customer joins with the time they say, marked to be verified by the advisor. On another day: a walk-in.
+  const manualTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.appointmentTime ?? "") ? input.appointmentTime! : null;
+  let unverified = false;
   let appointment: { id: string; at: string | null; wip: string } | null = null;
   const { match, row } = await findAppointment(branch.id, mobile, wipDigits(input.wipNumber ?? ""));
   if (mode === "appointment") {
     if (match.status === "today" && row)
       appointment = { id: row.id, wip: row.wip_no, at: row.appt_time ? new Date(`${row.appt_date}T${row.appt_time.slice(0, 5)}:00+03:00`).toISOString() : null };
+    else if (match.status === "none" && manualTime) unverified = true;
     else mode = "walk_in";
   }
   // What the customer changed from the appointment sheet (the advisor sees it).
@@ -158,9 +164,10 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
       services: services.length ? services : null,
       customer_note: note,
       customer_changes: Object.keys(changes).length ? changes : null,
-      wip_number: appointment?.wip ?? null,
+      wip_number: appointment?.wip ?? (unverified ? wipDigits(input.wipNumber ?? "") || null : null),
       appointment_id: appointment?.id ?? null,
-      appointment_at: appointment?.at ?? null,
+      appointment_at: appointment?.at ?? (unverified ? new Date(`${saudiDate(new Date().toISOString())}T${manualTime}:00+03:00`).toISOString() : null),
+      ...(unverified ? { appointment_unverified: true } : {}),
       status: "waiting",
       ...(addedBy ? { added_by: addedBy.id, added_by_name: addedBy.name } : {}),
     })

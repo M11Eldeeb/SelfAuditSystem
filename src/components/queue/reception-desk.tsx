@@ -32,6 +32,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
   const [mode, setMode] = useState<ServiceMode | null>(null);
   const [services, setServices] = useState<WipServiceType[]>([]);
   const [wip, setWip] = useState("");
+  const [apptTime, setApptTime] = useState("");
   const [note, setNote] = useState("");
   const [appt, setAppt] = useState<{ today: boolean; info: AppointmentInfo } | null>(null);
   const [existing, setExisting] = useState<Existing | null>(null);
@@ -59,6 +60,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
     setMode(null);
     setServices([]);
     setWip("");
+    setApptTime("");
     setNote("");
     setAppt(null);
     setExisting(null);
@@ -100,7 +102,8 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
     const m = await lookupAppointment(branch.id, mobile, wip);
     setLooking(false);
     if (m.status === "today") return fromSheet(m, true);
-    setError(t("No appointment today for this mobile or WIP - add the customer as a walk-in.", "لا يوجد موعد اليوم لهذا الجوال أو رقم WIP - أضف العميل بدون موعد."));
+    if (m.status === "other_day") return fromSheet(m, false);
+    setError(t("Not in the appointments sheet. Enter the appointment time below - the advisor will verify it - or add the customer as a walk-in.", "غير موجود في كشف المواعيد. أدخل وقت الموعد أدناه ليتحقق منه المستشار، أو أضف العميل بدون موعد."));
   }
 
   async function finish(id: string, number: string, who: string) {
@@ -115,7 +118,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
     setBusy(true);
     setError(null);
     try {
-      const r = await addCustomer({ branchId: branch.id, name, mobile, mode, services: needsService ? services : [], wipNumber: appt?.today ? appt.info.wip : wip, note });
+      const r = await addCustomer({ branchId: branch.id, name, mobile, mode, services: needsService ? services : [], wipNumber: appt?.today ? appt.info.wip : wip, appointmentTime: mode === "appointment" && !appt ? apptTime : null, note });
       if (r.id) await finish(r.id, r.ticketNumber ?? "", name.trim());
       else setError(r.error ?? t("Something went wrong.", "حدث خطأ."));
     } catch {
@@ -278,6 +281,12 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
                       {t("Find", "بحث")}
                     </button>
                   </div>
+                  {!appt && (
+                    <label className="block">
+                      <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("Not found? Appointment time today (the advisor verifies it)", "غير موجود؟ وقت الموعد اليوم (يتحقق منه المستشار)")}</span>
+                      <input type="time" value={apptTime} onChange={(e) => setApptTime(e.target.value)} dir="ltr" className={field} />
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -306,7 +315,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
               <div className="grid grid-cols-[2fr_1fr] gap-2">
                 <button
                   type="submit"
-                  disabled={!canAdd || busy || closed || looking || !valid || !name.trim() || !mode || (needsService && !services.length) || (mode === "appointment" && !appt?.today)}
+                  disabled={!canAdd || busy || closed || looking || !valid || !name.trim() || !mode || (needsService && !services.length) || (mode === "appointment" && !appt?.today && (!!appt || !apptTime))}
                   className="flex items-center justify-center gap-2 rounded-xl bg-brand px-6 py-4 text-base font-bold text-white hover:bg-brand-dark disabled:bg-neutral-300"
                 >
                   {busy && <Spinner />} {t("Add to the queue", "إضافة إلى الطابور")}

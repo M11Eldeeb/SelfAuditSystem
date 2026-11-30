@@ -164,7 +164,45 @@ export async function saveAppointments(rows: ParsedAppointment[], source: "mail"
     const { error } = await admin.from("self_audit_queue_appointments").upsert(full.slice(i, i + 500), { onConflict: "branch_id,wip_no,appt_date" });
     if (error) return { saved: i, skipped, error: error.message };
   }
+  await verifyByAppointments();
   return { saved: full.length, skipped };
+}
+
+/**
+ * Tickets of today whose appointment was not in the sheet when the customer joined: verified by themselves once an
+ * appointment of today with the same mobile (or WIP) is there. Never throws.
+ */
+export async function verifyByAppointments(): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const today = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
+    const { data: tickets } = await admin
+      .from("self_audit_queue_tickets")
+      .select("id, branch_id, mobile, wip_number")
+      .eq("appointment_unverified", true)
+      .gte("created_at", new Date(`${today}T00:00:00+03:00`).toISOString())
+      .in("status", ["waiting", "called", "in_service", "held"]);
+    for (const tk of tickets ?? []) {
+      const find = () => admin.from("self_audit_queue_appointments").select("id, wip_no, appt_time").eq("branch_id", tk.branch_id).eq("appt_date", today);
+      let { data: a } = await find().eq("mobile", tk.mobile).limit(1).maybeSingle();
+      if (!a && tk.wip_number) ({ data: a } = await find().eq("wip_no", tk.wip_number).limit(1).maybeSingle());
+      if (!a) continue;
+      await admin
+        .from("self_audit_queue_tickets")
+        .update({
+          appointment_unverified: false,
+          appointment_checked_at: new Date().toISOString(),
+          appointment_checked_by: "DMS sheet",
+          appointment_id: a.id,
+          wip_number: a.wip_no,
+          ...(a.appt_time ? { appointment_at: new Date(`${today}T${String(a.appt_time).slice(0, 5)}:00+03:00`).toISOString() } : {}),
+        })
+        .eq("id", tk.id)
+        .eq("appointment_unverified", true);
+    }
+  } catch {
+    // the advisor verifies them by hand
+  }
 }
 
 export type AppointmentImportResult =

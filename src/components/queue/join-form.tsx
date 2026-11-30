@@ -59,6 +59,9 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
   const [appt, setAppt] = useState<AppointmentInfo | null>(null); // today's appointment
   const [sheet, setSheet] = useState<AppointmentInfo | null>(null); // what the sheet said (today or another day)
   const [askWip, setAskWip] = useState(false);
+  // An appointment that is not in the sheet (yet): the customer types its time; the advisor verifies it.
+  const [manual, setManual] = useState(false);
+  const [apptTime, setApptTime] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
   const branchName = lang === "ar" && branch.name_ar ? branch.name_ar : branch.name;
@@ -116,6 +119,8 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
     setServices([]);
     setNote("");
     setWipNumber("");
+    setManual(false);
+    setApptTime("");
     setAppt(null);
     setSheet(null);
     setAskWip(false);
@@ -127,6 +132,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
   /** Fills in what the sheet says and goes to the last step. */
   function fromSheet(a: AppointmentInfo, today: boolean) {
     setSheet(a);
+    setManual(false);
     if (a.name) setName((n) => n || a.name!);
     setServices(a.services);
     if (today) {
@@ -168,19 +174,31 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
     setBusy(false);
     setAskWip(false);
     if (m.status === "today") return fromSheet(m, true);
-    setMode("walk_in");
     if (m.status === "other_day") {
+      setMode("walk_in");
       setSheet(m);
       setServices(m.services);
       setNotice(otherDayNotice(m));
-    } else setNotice(t("We could not find an appointment for this mobile or WIP number. You will be served as a walk-in.", "لم نجد موعداً بهذا الجوال أو رقم WIP. سيتم خدمتك بدون موعد."));
+    } else enterByHand();
+  }
+
+  /** Not in the appointments sheet: the customer gives the time, and the advisor verifies it. */
+  function enterByHand() {
+    setAskWip(false);
+    setManual(true);
+    setNotice(
+      t(
+        "Your appointment is not in our list yet. Enter its time and what you need - your advisor will verify it.",
+        "موعدك غير موجود في قائمتنا بعد. أدخل وقت الموعد والخدمة المطلوبة - سيتحقق منه المستشار."
+      )
+    );
   }
 
   async function submit() {
     if (!mode) return;
     setBusy(true);
     setError(null);
-    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip ?? wipNumber, note });
+    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip ?? wipNumber, appointmentTime: mode === "appointment" && manual ? apptTime : null, note });
     if (r.id) router.push(`/q/t/${r.id}`);
     else {
       setBusy(false);
@@ -238,6 +256,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
             setMode(m.value);
             if (m.value === "inquiry" || m.value === "spare_parts") setServices([]);
             setAskWip(m.value === "appointment");
+            setManual(false);
           }}
           className={`${choice(mode === m.value)} flex flex-col items-start gap-3 p-4 text-start`}
         >
@@ -337,11 +356,26 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
                     {busy ? <Spinner /> : t("Find", "بحث")}
                   </button>
                 </div>
+                <button type="button" disabled={busy} onClick={enterByHand} className="pt-1 text-start text-sm font-semibold text-brand underline underline-offset-2">
+                  {t("I don't have the WIP number - enter my appointment", "ليس لدي رقم WIP - إدخال الموعد يدوياً")}
+                </button>
+              </div>
+            )}
+            {mode === "appointment" && manual && (
+              <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+                <label className="block">
+                  <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("Appointment time today", "وقت الموعد اليوم")}</span>
+                  <input type="time" value={apptTime} onChange={(e) => setApptTime(e.target.value)} dir="ltr" className={field} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("WIP (optional)", "رقم WIP (اختياري)")}</span>
+                  <input value={wipNumber} onChange={(e) => setWipNumber(e.target.value.replace(/\D/g, "").slice(0, 12))} dir="ltr" inputMode="numeric" placeholder="WIP" className={field} />
+                </label>
               </div>
             )}
             {needsWip && !askWip && serviceButtons}
             <div className={actions}>
-              <button type="button" disabled={!mode || (needsWip && !services.length) || (mode === "appointment" && askWip)} onClick={() => setStep("review")} className={primary}>
+              <button type="button" disabled={!mode || (needsWip && !services.length) || (mode === "appointment" && (askWip || (manual && !apptTime)))} onClick={() => setStep("review")} className={primary}>
                 {t("Continue", "متابعة")}
               </button>
               {back("name")}
@@ -375,6 +409,8 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
                 <Line label={t("Mobile", "الجوال")} value={`+966 ${mobile}`} ltr />
                 {sheet && (sheet.model || sheet.vinTail) && <Line label={t("Vehicle", "المركبة")} value={`${sheet.model ?? "MG"}${sheet.vinTail ? ` · …${sheet.vinTail}` : ""}`} ltr />}
                 <Line label={t("Visit", "الزيارة")} value={label(MODE_LABEL[mode])} />
+                {mode === "appointment" && manual && <Line label={t("Appointment", "الموعد")} value={`${clock(apptTime)} · ${t("to be verified", "قيد التحقق")}`} />}
+                {mode === "appointment" && manual && wipNumber && <Line label={t("WIP number", "رقم WIP")} value={wipNumber} ltr />}
                 {needsWip && services.length > 0 && <Line label={t("Service", "الخدمة")} value={servicesText(services)} />}
                 {appt && /^\d/.test(appt.wip) && <Line label={t("WIP number", "رقم WIP")} value={appt.wip} ltr />}
                 {note.trim() && <Line label={t("Your note", "ملاحظتك")} value={note.trim()} />}

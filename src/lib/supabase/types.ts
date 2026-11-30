@@ -47,6 +47,7 @@ export interface Database {
           appointment_id: string | null; appointment_at: string | null;
           services: string[] | null; customer_note: string | null; customer_changes: Record<string, { from: unknown; to: unknown }> | null;
           pinned_at: string | null; added_by: string | null; added_by_name: string | null;
+          appointment_unverified: boolean; appointment_checked_at: string | null; appointment_checked_by: string | null;
         };
         Insert: {
           id?: string; branch_id: string; ticket_number?: string | null; customer_name: string; mobile: string;
@@ -59,6 +60,7 @@ export interface Database {
           appointment_id?: string | null; appointment_at?: string | null;
           services?: string[] | null; customer_note?: string | null; customer_changes?: Record<string, { from: unknown; to: unknown }> | null;
           pinned_at?: string | null; added_by?: string | null; added_by_name?: string | null;
+          appointment_unverified?: boolean; appointment_checked_at?: string | null; appointment_checked_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["self_audit_queue_tickets"]["Insert"]>;
         Relationships: [];

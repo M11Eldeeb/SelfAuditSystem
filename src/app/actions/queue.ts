@@ -222,6 +222,20 @@ export async function pinTicket(ticketId: string, on: boolean): Promise<{ error?
   return update(a, ticketId, ["waiting"], { pinned_at: on ? new Date().toISOString() : null });
 }
 
+/** The appointment the customer says they have: verified by the advisor (or manager), or not there - then a walk-in. */
+export async function checkAppointment(ticketId: string, ok: boolean): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk?.appointment_unverified) return { error: "Already checked." };
+  return update(a, ticketId, ["waiting", "called", "in_service", "held"], {
+    appointment_unverified: false,
+    appointment_checked_at: new Date().toISOString(),
+    appointment_checked_by: meName(a),
+    ...(ok ? {} : { service_mode: "walk_in", appointment_at: null }),
+  });
+}
+
 /** A customer left with an advisor who went on a break or off: the manager puts them back in front. */
 export async function takeBack(ticketId: string): Promise<{ error?: string }> {
   const a = await access();

@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getQueueAccess } from "@/lib/queue/server";
 import { normalizeMobile, saudiDate } from "@/lib/queue/core";
-import { importLatestAppointmentsMail, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult } from "@/lib/queue/appointments";
+import { importLatestAppointmentsMail, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult, verifyByAppointments } from "@/lib/queue/appointments";
 
 async function officer() {
   const a = await getQueueAccess();
@@ -101,6 +101,7 @@ export async function addManualAppointment(input: {
     created_by_name: a.user.full_name || a.user.email,
   });
   if (error) return { error: error.code === "23505" ? `WIP ${wip} already has an appointment on that day.` : error.message };
+  await verifyByAppointments();
   revalidatePath("/queue/appointments");
   return {};
 }

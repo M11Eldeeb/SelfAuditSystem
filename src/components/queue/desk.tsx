@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import {
   assignTicket,
   callNextCustomer,
+  checkAppointment,
   completeTicket,
   getDeskBoard,
   holdTicket,
@@ -169,6 +170,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate font-semibold text-neutral-900">{tk.customer_name}</span>
                             {tk.service_mode === "appointment" && <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] text-brand">Appointment{tk.appointment_at && ` ${apptTime(tk.appointment_at)}`}</span>}
+                            {tk.appointment_unverified && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">Verify appointment</span>}
                             {tk.added_by && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-600">Added by reception</span>}
                             {tk.was_held && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">Back from hold</span>}
                             {lateMinutes(tk) && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 ring-1 ring-red-200">Late {lateMinutes(tk)} min</span>}
@@ -181,6 +183,16 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                           </div>
                           {tk.preassigned_advisor_name && <div className="mt-0.5 text-xs font-medium text-brand">→ {tk.preassigned_advisor_name}</div>}
                           <CustomerAdded tk={tk} compact />
+                          {manager && board.canManage && tk.appointment_unverified && (
+                            <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] font-semibold">
+                              <button type="button" disabled={!!busy} onClick={() => run(tk.id, () => checkAppointment(tk.id, true), "Appointment verified.")} className="text-emerald-700 hover:underline disabled:opacity-50">
+                                ✓ Verified
+                              </button>
+                              <button type="button" disabled={!!busy} onClick={() => run(tk.id, () => checkAppointment(tk.id, false), "Now a walk-in.")} className="text-red-700 hover:underline disabled:opacity-50">
+                                No appointment - walk-in
+                              </button>
+                            </div>
+                          )}
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
                           <button type="button" onClick={() => run(tk.id, () => serveTicket(tk.id), "Customer called.")} disabled={!!busy || away} className={`${primary} px-2.5 py-1.5 text-xs`}>
@@ -294,6 +306,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                 onNoShow={() => run(tk.id, () => markNoShow(tk.id), "Marked as no-show.")}
                 onHold={() => run(tk.id, () => holdTicket(tk.id), "On hold for 24 hours.")}
                 onTransfer={() => run(tk.id, () => transferToManager(tk.id), "Handed to the manager.")}
+                onCheck={(ok) => run(tk.id, () => checkAppointment(tk.id, ok), ok ? "Appointment verified." : "Now a walk-in.")}
                 onRecall={() => run(tk.id, () => returnToQueue(tk.id), "Back in the queue.")}
               />
             ))
@@ -388,6 +401,7 @@ function Session({
   onHold,
   onTransfer,
   onRecall,
+  onCheck,
 }: {
   tk: QueueTicket;
   now: number;
@@ -397,6 +411,7 @@ function Session({
   onHold: () => void;
   onTransfer: () => void;
   onRecall: () => void;
+  onCheck: (ok: boolean) => void;
 }) {
   const [notes, setNotes] = useState(tk.notes ?? "");
   const [saved, setSaved] = useState(true);
@@ -413,6 +428,33 @@ function Session({
           <span className="text-[11px] uppercase tracking-wide text-neutral-500">Duration</span>
         </div>
       </div>
+      {tk.appointment_unverified && (
+        <div role="alert" className="mb-5 space-y-3 rounded-xl bg-amber-100 p-4 text-amber-950 ring-2 ring-amber-400">
+          <div>
+            <p className="text-base font-bold">⚠ Verify this customer&apos;s appointment</p>
+            <p className="text-sm">
+              The customer says they have an appointment today{tk.appointment_at && ` at ${apptTime(tk.appointment_at)}`}
+              {tk.wip_number && ` (WIP ${tk.wip_number})`}, but it is not in the appointments sheet. Check it in the DMS.
+            </p>
+            <p className="mt-1 text-sm font-semibold" dir="rtl">
+              يقول العميل إن لديه موعداً اليوم لكنه غير موجود في كشف المواعيد - يرجى التحقق منه.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={off} onClick={() => onCheck(true)} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
+              ✓ Appointment verified
+            </button>
+            <button type="button" disabled={off} onClick={() => onCheck(false)} className={ghost}>
+              No appointment - walk-in
+            </button>
+          </div>
+        </div>
+      )}
+      {!tk.appointment_unverified && tk.appointment_checked_by && (
+        <p className="mb-4 text-xs text-neutral-500">
+          {tk.service_mode === "appointment" ? "Appointment verified" : "No appointment found"} - {tk.appointment_checked_by}
+        </p>
+      )}
       <div className="mb-5 grid gap-3 sm:grid-cols-2">
         <Info label="Customer" value={tk.customer_name} />
         <Info label="Service" value={serviceText(tk, "en")} />
