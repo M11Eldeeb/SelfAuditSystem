@@ -1,6 +1,7 @@
 import "server-only";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectAllRows } from "@/lib/supabase/paginate";
 import { getOpenWips } from "@/app/actions/open-wips";
 import { getComplaintsData } from "@/app/actions/complaints";
 import { vehicleQuery } from "@/app/actions/query";
@@ -187,14 +188,16 @@ export async function loadDataset(name: DatasetName, au: AssistantUser, days = 3
       }));
     }
     case "technician_claims": {
-      let q = createAdminClient()
-        .from("self_audit_tech_claims")
-        .select("claim_no, branch_id, technician_name, work_order, status, submitted_at, reviewed_at, reviewed_by_name, times_submitted, prior_approval, defective_part_received, created_at")
-        .order("created_at", { ascending: false })
-        .limit(10000);
-      if (au.branchId) q = q.eq("branch_id", au.branchId);
-      const [{ data }, names] = await Promise.all([q, branchNames()]);
-      return (data ?? []).map((c) => ({
+      const admin = createAdminClient();
+      const claims = selectAllRows(async (from, to) => {
+        let q = admin
+          .from("self_audit_tech_claims")
+          .select("claim_no, branch_id, technician_name, work_order, status, submitted_at, reviewed_at, reviewed_by_name, times_submitted, prior_approval, defective_part_received, created_at");
+        if (au.branchId) q = q.eq("branch_id", au.branchId);
+        return q.order("created_at", { ascending: false }).order("id").range(from, to).throwOnError();
+      });
+      const [data, names] = await Promise.all([claims, branchNames()]);
+      return data.map((c) => ({
         claim_no: c.claim_no,
         branch: names.get(c.branch_id) ?? null,
         technician: c.technician_name,

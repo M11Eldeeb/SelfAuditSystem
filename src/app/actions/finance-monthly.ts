@@ -2,11 +2,12 @@
 
 import { requireAnyViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectAllRows } from "@/lib/supabase/paginate";
 
 /** At least this many months on the month charts, whatever range is picked. */
 const MIN_MONTHS = 5;
-/** The invoicing report's branch codes -> the portal's (P7 "Riyadh Quick Service" has no portal branch: counted for all branches only). */
-const REPORT_BRANCH: Record<string, string> = { A7: "HER", B7: "MRB", C7: "RSS", E7: "RNQ", F7: "QSM", G7: "DMM", I7: "NKH", J7: "MAD", K7: "JZN" };
+/** The invoicing report's branch codes -> the portal's (P7 "Riyadh Quick Service" is Riyadh Khurais). */
+const REPORT_BRANCH: Record<string, string> = { A7: "HER", B7: "MRB", C7: "RSS", E7: "RNQ", F7: "QSM", G7: "DMM", I7: "NKH", J7: "MAD", K7: "JZN", P7: "RKR" };
 const SAR_PER_USD = 3.75;
 
 export type FinanceMonth = {
@@ -46,9 +47,12 @@ export async function getFinanceMonthly(input: { from: string; to: string; branc
   const codes = new Set((branches ?? []).filter((b) => ids.includes(b.id)).map((b) => b.code));
   const allActive = (branches ?? []).filter((b) => b.active).every((b) => ids.includes(b.id));
 
-  const [{ data: series }, { data: lines }] = await Promise.all([
+  const [{ data: series }, lines] = await Promise.all([
     admin.rpc("claims_month_series", { p_branches: ids, p_from: `${start}-01`, p_to: `${shift(end, 1)}-01` }),
-    admin.from("self_audit_invoicing_lines").select("month, source, branch, amount").eq("sales_type", "Warranty").gte("month", `${start}-01`).lte("month", `${end}-01`).limit(20000),
+    // Page by page: the API returns at most 1,000 rows per request. A failed page throws rather than showing a partial total.
+    selectAllRows(async (from, to) =>
+      admin.from("self_audit_invoicing_lines").select("month, source, branch, amount").eq("sales_type", "Warranty").gte("month", `${start}-01`).lte("month", `${end}-01`).order("id").range(from, to).throwOnError()
+    ),
   ]);
 
   const months: FinanceMonth[] = [];
@@ -68,11 +72,11 @@ export async function getFinanceMonthly(input: { from: string; to: string; branc
     }
   }
   // Months with an imported report show 0 for a branch with no warranty lines (not "not imported").
-  for (const l of lines ?? []) {
+  for (const l of lines) {
     const m = at.get(String(l.month).slice(0, 7));
     if (m) m.invoiced ??= { labor: 0, parts: 0, total: 0 };
   }
-  for (const l of lines ?? []) {
+  for (const l of lines) {
     const m = at.get(String(l.month).slice(0, 7));
     if (!m) continue;
     // A branch view counts only that branch's report lines; the all-branches view counts every line.

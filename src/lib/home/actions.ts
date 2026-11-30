@@ -1,6 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectAllRows } from "@/lib/supabase/paginate";
 import { createClient } from "@/lib/supabase/server";
 import { agreementsTable } from "@/lib/courtesy/agreements-server";
 import { getTasks, type TaskKind } from "@/lib/tasks";
@@ -62,8 +63,9 @@ async function technicianActions(user: CurrentUser): Promise<HomeAction[]> {
 }
 
 async function complaintActions(user: CurrentUser, href: string, onlyMine: boolean): Promise<HomeAction[]> {
-  const { data } = await createAdminClient().from("self_audit_complaints").select("service_advisor").eq("branch_id", user.branch_id ?? NONE).is("resolved_on", null).limit(5000);
-  const rows = (data ?? []).filter((r) => !onlyMine || sameAdvisor(r.service_advisor, user));
+  const admin = createAdminClient();
+  const open = await selectAllRows(async (from, to) => admin.from("self_audit_complaints").select("service_advisor").eq("branch_id", user.branch_id ?? NONE).is("resolved_on", null).order("key").range(from, to).throwOnError());
+  const rows = open.filter((r) => !onlyMine || sameAdvisor(r.service_advisor, user));
   return [{ key: "complaints", label: onlyMine ? "Open complaints in my name" : "Open complaints in my branch", count: rows.length, href }];
 }
 

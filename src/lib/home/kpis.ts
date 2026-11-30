@@ -1,6 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectAllRows } from "@/lib/supabase/paginate";
 import { createClient } from "@/lib/supabase/server";
 import { msiScopeFor } from "@/lib/msi/scope";
 import { correctAdvisors } from "@/lib/msi/corrections";
@@ -43,11 +44,11 @@ async function technicianKpis(user: CurrentUser, base: string): Promise<HomeKpi[
 async function techClaimsKpis(branchId: string | null, href: string): Promise<HomeKpi[]> {
   const admin = createAdminClient();
   const scoped = <T extends { eq: (c: string, v: string) => T }>(q: T) => (branchId ? q.eq("branch_id", branchId) : q);
-  const [{ count: waiting }, { data: month }] = await Promise.all([
+  const [{ count: waiting }, month] = await Promise.all([
     scoped(admin.from("self_audit_tech_claims").select("id", { count: "exact", head: true })).eq("status", "submitted"),
-    scoped(admin.from("self_audit_tech_claims").select("status, times_submitted")).gte("reviewed_at", monthStart()).limit(5000),
+    selectAllRows(async (from, to) => scoped(admin.from("self_audit_tech_claims").select("status, times_submitted")).gte("reviewed_at", monthStart()).order("id").range(from, to).throwOnError()),
   ]);
-  const decided = (month ?? []).filter((r) => r.status === "approved" || r.status === "rejected");
+  const decided = month.filter((r) => r.status === "approved" || r.status === "rejected");
   const firstTime = decided.filter((r) => r.status === "approved" && r.times_submitted <= 1);
   return [
     { label: "Technician claims to review", value: String(waiting ?? 0), tone: waiting ? "bad" : undefined, href },
@@ -124,8 +125,9 @@ async function advisorTeamKpis(user: CurrentUser): Promise<HomeKpi[]> {
 
 /** Complaints in the advisor's name (his branch's file, his first and last name): the open ones first. */
 async function complaintKpis(user: CurrentUser, wholeBranch = false): Promise<HomeKpi[]> {
-  const { data } = await createAdminClient().from("self_audit_complaints").select("service_advisor, resolved_on").eq("branch_id", user.branch_id ?? NONE).limit(5000);
-  const mine = (data ?? []).filter((r) => wholeBranch || sameAdvisor(r.service_advisor, user));
+  const admin = createAdminClient();
+  const rows = await selectAllRows(async (from, to) => admin.from("self_audit_complaints").select("service_advisor, resolved_on").eq("branch_id", user.branch_id ?? NONE).order("key").range(from, to).throwOnError());
+  const mine = rows.filter((r) => wholeBranch || sameAdvisor(r.service_advisor, user));
   const open = mine.filter((r) => !r.resolved_on).length;
   return [{ label: wholeBranch ? "Complaints in my branch" : "Complaints in my name", value: String(open), note: open ? `Open now · ${mine.length} in total` : mine.length ? `None open · ${mine.length} in total` : "None - keep it up!", tone: open ? "bad" : "good", href: "/advisor/complaints" }];
 }
@@ -139,10 +141,12 @@ async function claimsKpis(branchId: string | null, href: string): Promise<HomeKp
   const { data: last } = await admin.from("self_audit_upload_batches").select("claim_month").order("claim_month", { ascending: false }).limit(1).maybeSingle();
   if (!last) return [];
   const { data: batches } = await admin.from("self_audit_upload_batches").select("id").eq("claim_month", last.claim_month);
-  let q = admin.from("self_audit_claims").select("claim_amount, return_times").in("upload_batch_id", (batches ?? []).map((b) => b.id)).limit(20000);
-  if (branchId) q = q.eq("branch_id", branchId);
-  const { data } = await q;
-  const rows = data ?? [];
+  const batchIds = (batches ?? []).map((b) => b.id);
+  const rows = await selectAllRows(async (from, to) => {
+    let q = admin.from("self_audit_claims").select("claim_amount, return_times").in("upload_batch_id", batchIds);
+    if (branchId) q = q.eq("branch_id", branchId);
+    return q.order("id").range(from, to).throwOnError();
+  });
   const month = new Date(`${last.claim_month.slice(0, 7)}-01T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   const amount = rows.reduce((s, r) => s + Number(r.claim_amount ?? 0), 0);
   const returned = rows.filter((r) => (r.return_times ?? 0) > 0).length;

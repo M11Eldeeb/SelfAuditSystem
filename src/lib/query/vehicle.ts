@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectAllRows } from "@/lib/supabase/paginate";
 import { JIAD_DEALER_CODE_SUFFIX_MAP } from "@/lib/parse-claims";
 import { vorByWip } from "@/lib/vor/sheet";
 import { agreementOpen, loadCourtesy, wipKey } from "@/lib/courtesy/sheet";
@@ -148,8 +149,8 @@ export async function runVehicleQuery(user: CurrentUser, input: string, branchId
     vins.add(p.vin);
   } else if (p.kind === "plate") {
     plates.add(p.plate);
-    const { data } = await admin.from("self_audit_open_wips").select("branch_id, wip_no, vin, registration").limit(3000);
-    const hit = ((data ?? []) as { branch_id: string; wip_no: string; vin: string | null; registration: string | null }[]).filter((r) => plateKey(r.registration) === p.plate);
+    const wips = await selectAllRows(async (from, to) => admin.from("self_audit_open_wips").select("branch_id, wip_no, vin, registration").order("key").range(from, to));
+    const hit = (wips as { branch_id: string; wip_no: string; vin: string | null; registration: string | null }[]).filter((r) => plateKey(r.registration) === p.plate);
     for (const h of hit) addVin(h.vin);
     if (hit.length === 1) {
       digits = String(hit[0].wip_no).replace(/\D/g, "").replace(/^0+/, "");
