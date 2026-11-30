@@ -4,6 +4,8 @@ import { requireRole, requireViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getInvoicingConnection } from "@/lib/invoicing/gmail-reader";
+import { JIAD_DEALER_CODE_SUFFIX_MAP } from "@/lib/parse-claims";
+import { monthEnd } from "@/lib/invoicing/working-days";
 import { importLatestInvoicingReport, type ImportResult } from "@/lib/invoicing/import";
 
 export type InvoicingLine = {
@@ -26,16 +28,25 @@ export type InvoicingData = {
   months: string[];
   month: string | null;
   lines: InvoicingLine[];
+  /** Public holidays (YYYY-MM-DD): not working days. */
+  holidays: string[];
 };
+
+/** The public holidays of the portal's list (the ones added only to keep audits away are not holidays). */
+async function officialHolidays(): Promise<string[]> {
+  const { data } = await createAdminClient().from("self_audit_holidays").select("day").eq("official", true).limit(1000);
+  return (data ?? []).map((h) => String(h.day).slice(0, 10));
+}
 
 /** Officer only: the summed report lines of one month (default: the newest month there is data for). */
 export async function getInvoicingData(month?: string | null): Promise<InvoicingData> {
   await requireViewer("officer");
   const admin = createAdminClient();
-  const [connection, { data: last }, { data: monthRows }] = await Promise.all([
+  const [connection, { data: last }, { data: monthRows }, holidays] = await Promise.all([
     getInvoicingConnection(),
     admin.from("self_audit_invoicing_imports").select("file_name, subject, received_at, imported_at").order("imported_at", { ascending: false }).limit(1).maybeSingle(),
     admin.from("self_audit_invoicing_imports").select("months").order("imported_at", { ascending: false }).limit(60),
+    officialHolidays(),
   ]);
   const months = [...new Set((monthRows ?? []).flatMap((r) => r.months))].sort().reverse();
   const chosen = month && months.includes(month) ? month : (months[0] ?? null);
@@ -61,6 +72,7 @@ export async function getInvoicingData(month?: string | null): Promise<Invoicing
     months,
     month: chosen,
     lines,
+    holidays,
   };
 }
 
@@ -269,4 +281,71 @@ export async function clearUnclaimedMark(keys: string[]): Promise<{ error?: stri
   await requireRole("officer");
   const { error } = await createAdminClient().from("self_audit_invoicing_unclaimed_marks").delete().in("line_key", keys.slice(0, 500));
   return error ? { error: error.message } : {};
+}
+
+export type BatchDaily = {
+  /** The last repair end date the claims batch holds. */
+  batchUntil: string | null;
+  holidays: string[];
+  months: {
+    month: string; // YYYY-MM
+    /** The last day of the month the batch covers (null: not at all). */
+    batchUntil: string | null;
+    claims: number;
+    labor: number;
+    parts: number;
+    total: number;
+    /** Warranty in the invoicing report, and the last day it covers (null: no report of that month). */
+    invoiced: number | null;
+    invoicedUntil: string | null;
+  }[];
+};
+
+const BATCH_SAR = 3.75;
+
+/**
+ * The claims batch by month of repair end (this year, in SAR) and the warranty invoicing report of the same months, for
+ * one branch of the report (A7, B7 ...) or all. The page divides them by the working days.
+ */
+export async function getBatchDaily(reportBranch: string): Promise<BatchDaily> {
+  await requireViewer("officer");
+  const admin = createAdminClient();
+  const supabase = await createClient();
+  const { data: branches } = await admin.from("self_audit_branches").select("id, code, active");
+  const code = reportBranch ? (JIAD_DEALER_CODE_SUFFIX_MAP[reportBranch] ?? null) : null;
+  const ids = (branches ?? []).filter((b) => (reportBranch ? b.code === code : b.active)).map((b) => b.id);
+  const today = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
+  const from = `${today.slice(0, 4)}-01-01`;
+  const [{ data: series }, { data: lastRepair }, { data: monthly }, { data: lastInvoice }, holidays] = await Promise.all([
+    ids.length ? admin.rpc("claims_month_series", { p_branches: ids, p_from: from, p_to: `${Number(today.slice(0, 4)) + 1}-01-01` }) : Promise.resolve({ data: [] as never[] }),
+    admin.from("self_audit_claim_settlement").select("repair_end").lte("repair_end", today).not("repair_end", "is", null).order("repair_end", { ascending: false }).limit(1).maybeSingle(),
+    supabase.rpc("invoicing_monthly", { p_type: "Warranty", p_account: "", p_branch: reportBranch, p_operator: "" }),
+    admin.from("self_audit_invoicing_lines").select("invoice_date").not("invoice_date", "is", null).lte("invoice_date", today).order("invoice_date", { ascending: false }).limit(1).maybeSingle(),
+    officialHolidays(),
+  ]);
+  const batchUntil = lastRepair?.repair_end ? String(lastRepair.repair_end).slice(0, 10) : null;
+  const invoiceUntil = lastInvoice?.invoice_date ? String(lastInvoice.invoice_date).slice(0, 10) : null;
+  const until = (m: string, last: string | null) => (!last || last.slice(0, 7) < m ? null : last.slice(0, 7) > m ? monthEnd(m) : last);
+  const months = new Map<string, BatchDaily["months"][number]>();
+  const at = (m: string) => {
+    let x = months.get(m);
+    if (!x) months.set(m, (x = { month: m, batchUntil: until(m, batchUntil), claims: 0, labor: 0, parts: 0, total: 0, invoiced: null, invoicedUntil: null }));
+    return x;
+  };
+  for (const r of series ?? []) {
+    if (r.kind !== "repair") continue;
+    const x = at(r.month);
+    x.claims = Number(r.claims);
+    x.labor = Number(r.labor ?? 0) * BATCH_SAR;
+    x.parts = Number(r.parts ?? 0) * BATCH_SAR;
+    x.total = Number(r.claimed ?? 0) * BATCH_SAR;
+  }
+  for (const r of monthly ?? []) {
+    const m = String(r.month).slice(0, 7);
+    if (m < from.slice(0, 7)) continue;
+    const x = at(m);
+    x.invoiced = (x.invoiced ?? 0) + Number(r.amount);
+    x.invoicedUntil = until(m, invoiceUntil);
+  }
+  return { batchUntil, holidays, months: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)) };
 }

@@ -19,6 +19,8 @@ import { RiyalIcon, Sar } from "@/components/dashboard/riyal";
 import { InvoicingDrill, type Drill } from "./invoicing-drill";
 import { INV, INV_SERIES, MoneyLine } from "./invoicing-charts";
 import { downloadXlsx, LINE_COLUMNS } from "./invoicing-export";
+import { BatchDailyPanel, DailyAverages, WorkCalendarPicker } from "./invoicing-daily";
+import { WORK_CALENDARS, daysText, monthEnd, workingDays, type WorkCalendar } from "@/lib/invoicing/working-days";
 import { UnclaimedWarranty } from "./invoicing-unclaimed";
 import { Glyph } from "@/components/ui/glyph";
 import { CarLoaderCard } from "@/components/spinner";
@@ -192,6 +194,8 @@ export function InvoicingSection() {
   const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(flag ? (CONNECT_MESSAGES[flag] ?? null) : null);
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
+  // Head office (Sun-Thu) or branch (Sat-Thu, Thursday half) working days for the daily averages.
+  const [calendar, setCalendar] = useState<WorkCalendar>("ho");
   const autoTried = useRef(false);
   const [drill, setDrill] = useState<(Drill & { apply?: () => void }) | null>(null);
   const [counts, setCounts] = useState<{ key: string; workOrders: number; lines: number } | null>(null);
@@ -277,6 +281,14 @@ export function InvoicingSection() {
   const byOperator = useMemo(() => groupBy(filtered, (l) => l.op, (l) => l.op || "(none)"), [filtered]);
   const byAccount = useMemo(() => groupBy(filtered, (l) => l.ac, (l) => l.ac || "(none)", (l) => l.an), [filtered]);
   const byDay = useMemo(() => groupBy(filtered, (l) => l.d ?? "", (l) => l.d ?? "").filter((d) => d.key).sort((a, b) => a.key.localeCompare(b.key)), [filtered]);
+  // The month so far: to its end once a later month is in, else to the last day the report holds (all lines, whatever the filters).
+  const lastDay = useMemo(() => {
+    if (!month) return null;
+    if (data?.months.some((m) => m > month)) return monthEnd(month);
+    return lines.reduce<string | null>((a, l) => (l.d && (!a || l.d > a) ? l.d : a), null);
+  }, [data, lines, month]);
+  const workDays = useMemo(() => (month && lastDay ? workingDays(month.slice(0, 10), lastDay, calendar, new Set(data?.holidays ?? [])) : 0), [calendar, data, lastDay, month]);
+  const perDay = (v: number) => (workDays ? v / workDays : 0);
   const byDept = useMemo(() => groupBy(filtered, (l) => l.dp || "(none)", (l) => l.dp || "(none)"), [filtered]);
   // Share by sales type ignores the sales type filter (otherwise it is always 100% warranty).
   const byType = useMemo(() => groupBy(lines.filter(matchesOthers), (l) => l.t || "(none)", (l) => l.t || "(none)"), [lines, matchesOthers]);
@@ -426,23 +438,27 @@ export function InvoicingSection() {
               accent="#64748b"
             />
             <Kpi label="Parts to labor ratio" value={totals.labor ? (totals.parts / totals.labor).toFixed(2) : "—"} money={false} sub="SAR parts per 1 SAR labor" accent="#64748b" />
-            <Kpi label="Average per day" value={byDay.length ? totals.total / byDay.length : 0} sub={`${usd(byDay.length ? totals.total / byDay.length : 0)} · ${byDay.length} invoicing days`} accent="#64748b" />
+            <Kpi label="Average per working day" value={perDay(totals.total)} sub={`${usd(perDay(totals.total))} · ${daysText(workDays)} ${WORK_CALENDARS.find((c) => c.id === calendar)!.label.toLowerCase()} days`} accent="#64748b" />
           </div>
 
           <UnclaimedWarranty month={month} branch={f.branch} />
 
-          <Panel title="Daily sales" subtitle="Labor, parts and total per invoice day - hover for the amounts, click a day to see its lines">
+          <Panel title="Daily sales" subtitle="Labor, parts and total per invoice day - hover for the amounts, click a day to see its lines" action={<WorkCalendarPicker value={calendar} onChange={setCalendar} />}>
+            {lastDay && <DailyAverages labor={perDay(totals.labor)} parts={perDay(totals.parts)} total={perDay(totals.total)} days={workDays} until={dayLong(lastDay)} />}
             <MoneyLine
               labels={byDay.map((d) => ({ key: d.key, short: d.key.slice(8), long: dayLong(d.key) }))}
               series={[
                 { name: "Total", color: INV.total, values: byDay.map((d) => d.labor + d.parts) },
                 { name: "Labor", color: INV.labor, values: byDay.map((d) => d.labor) },
                 { name: "Parts", color: INV.parts, values: byDay.map((d) => d.parts) },
+                ...(workDays ? [{ name: "Average per working day", color: "#0f766e", values: byDay.map(() => perDay(totals.total)), dashed: true, flat: true }] : []),
               ]}
               onPick={(i) => open(`Invoiced on ${dayLong(byDay[i].key)}`, { day: byDay[i].key }, byDay[i].labor + byDay[i].parts)}
               pickHint="Click to see this day's lines"
             />
           </Panel>
+
+          <BatchDailyPanel branch={f.branch} calendar={calendar} onCalendar={setCalendar} />
 
           <Panel title="Parts business" subtitle="All sales types (the report's Department formula): Wholesale = branch R7 or a wholesale account on the parts counter, Parts Counter = counter sales, Affiliates = A0000200 / A0000085">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-5">

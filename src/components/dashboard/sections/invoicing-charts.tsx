@@ -9,7 +9,7 @@ export const INV_SERIES = ["#c4121a", "#2d2d2d", "#8a8d91", "#7a0010", "#e2747b"
 const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v)));
 const money = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
-export type MoneySeries = { name: string; color: string; values: number[]; dashed?: boolean };
+export type MoneySeries = { name: string; color: string; /** null: no value for that point (the line is interrupted). */ values: (number | null)[]; dashed?: boolean; /** A level line (an average): no points. */ flat?: boolean };
 
 /**
  * Money line chart: hover a point for every series' value, click it (e.g. to open that day's lines), and tap a
@@ -25,7 +25,7 @@ export function MoneyLine({ labels, series, onPick, pickHint }: { labels: { key:
   const iw = W - pad.left - pad.right;
   const ih = H - pad.top - pad.bottom;
   const visible = series.filter((s) => !hidden.has(s.name));
-  const max = Math.max(1, ...visible.flatMap((s) => s.values)) * 1.1;
+  const max = Math.max(1, ...visible.flatMap((s) => s.values.filter((v): v is number => v != null))) * 1.1;
   const x = (i: number) => pad.left + (labels.length === 1 ? iw / 2 : (i / (labels.length - 1)) * iw);
   const y = (v: number) => pad.top + ih - (Math.max(v, 0) / max) * ih;
   const every = Math.ceil(labels.length / 12);
@@ -57,16 +57,15 @@ export function MoneyLine({ labels, series, onPick, pickHint }: { labels: { key:
           {visible.map((s) => (
             <g key={s.name}>
               <path
-                d={s.values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}
+                d={s.values.map((v, i) => (v == null ? "" : `${i && s.values[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join(" ")}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2.4}
                 strokeDasharray={s.dashed ? "6 5" : undefined}
                 strokeLinejoin="round"
               />
-              {s.values.map((v, i) => (
-                <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? 4.5 : labels.length > 40 ? 0 : 2.6} fill="white" stroke={s.color} strokeWidth={2} />
-              ))}
+              {!s.flat &&
+                s.values.map((v, i) => (v == null ? null : <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? 4.5 : labels.length > 40 ? 0 : 2.6} fill="white" stroke={s.color} strokeWidth={2} />))}
             </g>
           ))}
           {labels.map((l, i) =>
@@ -89,7 +88,7 @@ export function MoneyLine({ labels, series, onPick, pickHint }: { labels: { key:
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
                   {s.name}
                 </span>
-                <span className="font-semibold tabular-nums">SAR {money(s.values[hover] ?? 0)}</span>
+                <span className="font-semibold tabular-nums">{s.values[hover] == null ? "—" : `SAR ${money(s.values[hover]!)}`}</span>
               </div>
             ))}
             {pickHint && <div className="mt-1 text-[11px] text-slate-300">{pickHint}</div>}
