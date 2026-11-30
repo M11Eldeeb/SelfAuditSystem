@@ -144,7 +144,6 @@ export type PreviewInternalAuditSampleState =
       branchId?: string | null;
       branchCode?: string | null;
       branchLabel?: string;
-      branchAdminEmail?: string | null;
       dateFrom?: string | null;
       dateTo?: string | null;
       sampleSize?: number;
@@ -201,24 +200,11 @@ export async function previewInternalAuditSample(
     };
   });
 
-  let branchAdminEmail: string | null = null;
-  if (criteria.branchId) {
-    const { data: admin } = await supabase
-      .from("self_audit_users")
-      .select("email")
-      .eq("branch_id", criteria.branchId)
-      .eq("role", "branch_admin")
-      .limit(1)
-      .maybeSingle();
-    branchAdminEmail = admin?.email ?? null;
-  }
-
   return {
     claims,
     branchId: criteria.branchId,
     branchCode: criteria.branchId ? (branchCodeById.get(criteria.branchId) ?? null) : null,
     branchLabel: criteria.branchId ? (branchNameById.get(criteria.branchId) ?? "Unknown branch") : "All branches",
-    branchAdminEmail,
     dateFrom: criteria.dateFrom,
     dateTo: criteria.dateTo,
     sampleSize: criteria.sampleSize,

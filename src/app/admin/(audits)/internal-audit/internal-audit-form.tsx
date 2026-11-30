@@ -2,8 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { previewInternalAuditSample, startInternalAudit, type InternalAuditPreviewClaim } from "./actions";
-import { buildSampleWorkbook, generateSamplePreviewExcel } from "@/lib/internal-audit-sample-excel";
-import { sendDirectMail } from "@/app/actions/direct-mail";
+import { generateSamplePreviewExcel } from "@/lib/internal-audit-sample-excel";
 import { CopyText } from "@/components/copy-text";
 
 type Branch = { id: string; name: string; code: string };
@@ -15,32 +14,6 @@ function currentQuarter(): number {
 function defaultAuditName(branchCode: string | null, branchLabel: string): string {
   const who = branchCode ? `${branchCode} - ${branchLabel}` : branchLabel;
   return `${who} - Internal Audit - Q${currentQuarter()}`;
-}
-
-function buildAuditEmail({
-  branchAdminEmail,
-  branchLabel,
-  auditDate,
-  auditorName,
-}: {
-  branchAdminEmail: string;
-  branchLabel: string;
-  auditDate: string;
-  auditorName: string;
-}): { to: string[]; subject: string; text: string } {
-  const subject = `Internal Audit Notice - ${branchLabel}`;
-  const body = [
-    `Dear ${branchLabel} team,`,
-    "",
-    `Please be informed that the Warranty department will be conducting an internal audit${
-      auditDate ? ` on ${auditDate}` : ""
-    }.`,
-    "Attached is the list of claims selected for this audit - please have the related job cards, parts and documentation ready for review.",
-    "",
-    "Best regards,",
-    auditorName || "",
-  ].join("\n");
-  return { to: branchAdminEmail.split(/[,;]/).map((e) => e.trim()).filter(Boolean), subject, text: body };
 }
 
 export function InternalAuditForm({
@@ -184,7 +157,6 @@ export function InternalAuditForm({
           branchId={previewState?.branchId ?? null}
           branchCode={previewState?.branchCode ?? null}
           branchLabel={previewState?.branchLabel ?? "All branches"}
-          branchAdminEmail={previewState?.branchAdminEmail ?? null}
           dateFrom={previewState?.dateFrom ?? null}
           dateTo={previewState?.dateTo ?? null}
           sampleSize={previewState?.sampleSize ?? claims.length}
@@ -204,7 +176,6 @@ function SamplePreviewPanel({
   branchId,
   branchCode,
   branchLabel,
-  branchAdminEmail,
   dateFrom,
   dateTo,
   sampleSize,
@@ -218,7 +189,6 @@ function SamplePreviewPanel({
   branchId: string | null;
   branchCode: string | null;
   branchLabel: string;
-  branchAdminEmail: string | null;
   dateFrom: string | null;
   dateTo: string | null;
   sampleSize: number;
@@ -236,31 +206,6 @@ function SamplePreviewPanel({
   const [managerName, setManagerName] = useState("");
   const [auditDate, setAuditDate] = useState(defaultAuditDate);
   const showFlag = sampleMode === "flagged";
-  const [mailState, setMailState] = useState<{ sending?: boolean; ok?: string; error?: string }>({});
-
-  async function sendNotice() {
-    if (!branchAdminEmail) return;
-    setMailState({ sending: true });
-    try {
-      // The branch only gets the announced claims.
-      const bytes = new Uint8Array(await buildSampleWorkbook(announced));
-      let bin = "";
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      const mail = buildAuditEmail({ branchAdminEmail, branchLabel, auditDate, auditorName });
-      const res = await sendDirectMail({
-        kind: "internal-audit-notice",
-        ...mail,
-        attachment: {
-          filename: `Internal_Audit_Sample_${new Date().toISOString().slice(0, 10)}.xlsx`,
-          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          base64: btoa(bin),
-        },
-      });
-      setMailState(res.error ? { error: res.error } : { ok: `Sent to ${mail.to.join(", ")} with the sample Excel attached.` });
-    } catch {
-      setMailState({ error: "Could not send the e-mail - please try again." });
-    }
-  }
 
   return (
     <div className="space-y-4 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
@@ -383,30 +328,6 @@ function SamplePreviewPanel({
             className="w-full rounded-lg border border-neutral-300 bg-white shadow-sm transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none px-2 py-1.5 text-sm"
           />
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          disabled={!branchAdminEmail || mailState.sending}
-          title={
-            branchAdminEmail ? undefined : "No branch admin email found for this branch (or 'All branches' is selected)."
-          }
-          onClick={sendNotice}
-          className="rounded-lg border border-neutral-300 bg-white shadow-sm transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {mailState.sending ? "Sending..." : "Send Audit Email to branch admin"}
-        </button>
-        {mailState.ok ? (
-          <p className="text-xs text-emerald-700">{mailState.ok}</p>
-        ) : mailState.error ? (
-          <p className="text-xs text-red-600">{mailState.error}</p>
-        ) : (
-          <p className="text-xs text-neutral-500">
-            Sends the notice straight to the branch admin from the warranty mailbox, with the Excel of the {announced.length} announced claims attached
-            {unannounced.length > 0 && " - the unannounced claims are not in it"}.
-          </p>
-        )}
       </div>
 
       <form action={startAction} className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-3">
