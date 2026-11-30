@@ -308,11 +308,11 @@ export function TechClaimForm({
   const removed = useRef(new Set<string>());
   const seq = useRef(0);
   const latest = useRef<Item[]>([]);
-  // Photos and videos are stamped on separate tracks, so a long video never holds up the photos. Two videos are stamped at the same
-  // time when the phone has a hardware video encoder (the stamping, not the sending, is what takes the time); if the hardware
-  // refuses the second one it is run again alone and the rest go one at a time.
+  // Photos and videos are stamped on separate tracks, so a long video never holds up the photos. Videos are stamped one at a
+  // time: two at once share the phone's one video chip and on a mid-range Android each took about 4x longer (a 30 s video
+  // 226 s instead of about 60 s), so the last video was ready later than if they had gone one after another.
   const photoChain = useRef<Promise<unknown>>(Promise.resolve());
-  const videoSlots = useRef({ limit: typeof VideoEncoder !== "undefined" ? 2 : 1, running: 0, waiting: [] as (() => void)[] });
+  const videoSlots = useRef({ limit: 1, running: 0, waiting: [] as (() => void)[] });
   // The first upload makes sure the Drive staging folder exists; after that, sessions are asked for in parallel.
   const sessionChain = useRef<Promise<unknown>>(Promise.resolve());
   const stagingReady = useRef(false);
@@ -432,9 +432,11 @@ export function TechClaimForm({
         // 1. Date stamp (one file at a time - it uses the phone's video hardware).
         const isVideo = original.type.startsWith("video/");
         const before = persisted.current.get(key);
-        const t0 = Date.now();
+        // Stamp time only (not the wait for the video before it), for the timing line.
+        let t0 = Date.now();
         const stampOne = async (alone: boolean): Promise<File | null> => {
           if (removed.current.has(key)) return null;
+          t0 = Date.now();
           patch(key, { status: "stamping", pct: 0 });
           if (original.type.startsWith("image/"))
             return stampPhoto(original, who);
