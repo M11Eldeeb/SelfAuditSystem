@@ -50,7 +50,9 @@ type UploadState =
 // retries on failure (supabaseWithRetry) - every write below is idempotent
 // (upsert on a natural key), so re-sending one after a transient failure is
 // always safe.
-const NETWORK_CHUNK_SIZE = 300;
+// 100 since 2026-12: a 300-claim chunk took about 4 s (the claim settlement copy kept by a trigger is most of it) and
+// went over the 8 s statement limit when the disk was busy, so the December upload stopped twice partway.
+const NETWORK_CHUNK_SIZE = 100;
 const KEPT_CHUNK_SIZE = 3000;
 const CONCURRENCY = 1;
 const PART_DETAILS_SHEET = "Part Details";
