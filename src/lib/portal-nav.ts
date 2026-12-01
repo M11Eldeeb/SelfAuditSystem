@@ -51,6 +51,7 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/admin/vor-parts", label: "VOR Part Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
+  { href: "/admin/card-reader", label: "Card Reader" },
   { href: "/admin/quality-control", label: "Quality Control" },
   { href: "/admin/feedbacks", label: "Feedbacks", bottom: true },
 ];
@@ -244,6 +245,7 @@ const ADVISOR_LINKS: NavLink[] = [
   { href: "/advisor/vor-parts", label: "VOR Part Query" },
   { href: "/advisor/open-wips", label: "Open WIPs" },
   { href: "/advisor/courtesy-cars", label: "Courtesy Cars" },
+  { href: "/advisor/card-reader", label: "Card Reader" },
 ];
 
 /** The service advisor area; the reception team of the customer queue uses the same pages (and Query) - see lib/reception. */

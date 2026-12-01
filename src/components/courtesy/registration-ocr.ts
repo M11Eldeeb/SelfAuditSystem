@@ -19,7 +19,7 @@ async function worker(): Promise<Worker> {
  * The photo turned `deg` degrees and made easy to read: the bright card is cut out of a dark background (an Absher
  * screenshot, a card on a table), enlarged to about 1600 px wide, in grey with the contrast stretched.
  */
-function prepare(img: HTMLImageElement, deg: 0 | 90 | 270): HTMLCanvasElement {
+export function prepareCard(img: HTMLImageElement, deg: 0 | 90 | 270): HTMLCanvasElement {
   const scale = Math.min(1, 1800 / Math.max(img.width, img.height));
   const w = Math.round(img.width * scale);
   const h = Math.round(img.height * scale);
@@ -102,7 +102,7 @@ function bestVin(text: string): { vin: string; score: number } | null {
       for (let j = 0; j < 18; j++) cands.add(run.slice(0, j) + run.slice(j + 1));
     }
   }
-  const score = (v: string) => (vinCheckOk(v) ? 4 : 0) + (v.startsWith("LSJ") ? 2 : 0) + (/^LSJ[WAZ]/.test(v) ? 1 : 0) + (/\d{5,6}$/.test(v) ? 1 : 0);
+  const score = (v: string) => (vinCheckOk(v) ? 4 : 0) + (v.startsWith("LSJ") ? 3 : 0) + (/^LSJ[WAZ]/.test(v) ? 1 : 0) + (/\d{5,6}$/.test(v) ? 1 : 0);
   const list = [...cands].filter((v) => /^[A-HJ-NPR-Z0-9]{17}$/.test(v)).sort((a, b) => score(b) - score(a));
   if (!list.length) return null;
   const top = list[0];
@@ -126,8 +126,13 @@ function bestPlate(text: string, vin: string | null): string | null {
   return best.score >= 4 ? best.plate : null;
 }
 
+/** Starts the reader, so the first card is quick. */
+export function warmRegistration() {
+  void worker().catch(() => undefined);
+}
+
 /** Reads the card (turning the photo if it was taken sideways). */
-export async function readRegistration(file: File): Promise<{ vin: string | null; plate: string | null }> {
+export async function readRegistration(file: File): Promise<{ vin: string | null; plate: string | null; deg: 0 | 90 | 270 }> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -139,17 +144,17 @@ export async function readRegistration(file: File): Promise<{ vin: string | null
     const w = await worker();
     // Upright first (a screenshot or a card photo is usually upright); a sideways photo next. A VIN with the right
     // check digit and the MG start is taken at once; otherwise the surest reading of the three turns wins.
-    let best: { vin: string | null; plate: string | null; score: number } = { vin: null, plate: null, score: -1 };
+    let best: { vin: string | null; plate: string | null; deg: 0 | 90 | 270; score: number } = { vin: null, plate: null, deg: 0, score: -1 };
     for (const deg of [0, 90, 270] as const) {
-      const { data } = await w.recognize(prepare(img, deg));
+      const { data } = await w.recognize(prepareCard(img, deg));
       const text = data.text.toUpperCase();
       const v = bestVin(text);
       const plate = bestPlate(text, v?.vin ?? null);
       const score = (v?.score ?? -1) + (plate ? 1 : 0);
-      if (score > best.score) best = { vin: v?.vin ?? null, plate, score };
-      if (v && v.score >= 6) break;
+      if (score > best.score) best = { vin: v?.vin ?? null, plate, deg, score };
+      if (v && v.score >= 7) break;
     }
-    return { vin: best.vin, plate: best.plate };
+    return { vin: best.vin, plate: best.plate, deg: best.deg };
   } finally {
     URL.revokeObjectURL(url);
   }

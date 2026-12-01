@@ -72,6 +72,7 @@ function keyFor(href: string, label: string): string {
   if (h.includes("vor-parts")) return "vor";
   if (h.includes("open-wips")) return "wips";
   if (h.includes("courtesy")) return "courtesy";
+  if (h.includes("card-reader")) return "documents";
   if (h.includes("feedback")) return "feedback";
   if (h.includes("reconciliation")) return "money";
   if (h.includes("audit") || h === "/audit") return "audits";
