@@ -54,13 +54,26 @@ export async function generateCycle(
   // part details...) carry no claims, so they never count as "the latest".
   const { data: latestBatch } = await supabase
     .from("self_audit_upload_batches")
-    .select("id")
+    .select("id, row_count, source_filename")
     .not("source_filename", "like", "[warranty-room:%")
     .order("uploaded_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (!latestBatch) {
     return { error: "Upload a claims file first." };
+  }
+
+  // A finished upload accounts for every row of its file: written by it, or recorded as unchanged. An upload that
+  // stopped partway (page closed, connection lost) does not, and a cycle drawn from it finds no claims at all.
+  const [{ count: written }, { count: kept }] = await Promise.all([
+    supabase.from("self_audit_claims").select("id", { count: "exact", head: true }).eq("upload_batch_id", latestBatch.id),
+    supabase.from("self_audit_upload_batch_kept_claims").select("claim_id", { count: "exact", head: true }).eq("batch_id", latestBatch.id),
+  ]);
+  const stored = (written ?? 0) + (kept ?? 0);
+  if (latestBatch.row_count && stored < latestBatch.row_count * 0.98) {
+    return {
+      error: `The latest claims upload ("${latestBatch.source_filename}") did not finish: ${stored.toLocaleString()} of ${latestBatch.row_count.toLocaleString()} claims are saved. Upload the same file again (it only sends what is missing), then create the cycle.`,
+    };
   }
 
   const deadlineAt = new Date(Date.now() + AUDIT_CYCLE_DEADLINE_DAYS * 24 * 60 * 60 * 1000).toISOString();
