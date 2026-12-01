@@ -12,6 +12,8 @@ import { DeptSidebar } from "@/components/rail/dept-sidebar";
 import { DashboardBar } from "@/components/rail/dashboard-bar";
 import { VisitTracker } from "@/components/visits/visit-tracker";
 import { ArrivalPrompt } from "@/components/queue/presence";
+import { CardPopup } from "@/components/card-reader/card-popup";
+import { canReadCards } from "@/lib/card-reader";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { SIDEBAR_KEY } from "@/lib/site";
 import { homeHrefFor } from "@/lib/home/layout";
@@ -325,6 +327,7 @@ export function NavBar({
       {kpis && kpis.length > 1 && <DashboardBar kpis={kpis} />}
 
       {/* Customer queue advisors: "have you arrived?" in the morning and after the break. */}
+      {!user.must_change_password && canReadCards(user) && <CardPopup />}
       {!user.must_change_password && user.branch_id && (user.queue_role === "advisor" || user.queue_role === "parts_advisor" || (user.role === "service_advisor" && !user.queue_role)) && <ArrivalPrompt />}
 
       {/* The portal assistant (chat): warranty officers, the national manager and service managers. */}

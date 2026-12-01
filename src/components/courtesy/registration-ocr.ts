@@ -545,8 +545,8 @@ export async function readRegistration(file: File): Promise<{ vin: string | null
     let photo: string | null = null;
     if (best) {
       // The card cut out around the VIN, level: to check the reading against.
-      const small = band(best.card, best.place, -1.42, 1.08, -0.62, 0.95, 620).canvas;
-      photo = small.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+      const small = band(best.card, best.place, -1.42, 1.08, -0.62, 0.95, 520).canvas;
+      photo = small.toDataURL("image/jpeg", 0.6).split(",")[1] ?? null;
     }
     return { vin: best?.vin?.vin ?? null, plate: best?.plate?.plate ?? null, sure: { vin: !!best?.vin?.sure, plate: !!best?.plate?.sure }, deg: best?.deg ?? 0, photo };
   } finally {
