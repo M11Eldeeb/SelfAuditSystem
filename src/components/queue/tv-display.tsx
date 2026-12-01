@@ -73,7 +73,7 @@ export function TvDisplay({ branch, qrSvg, auto = false }: { branch: { id: strin
     const first = setTimeout(load, 0);
     return () => clearTimeout(first);
   }, [load]);
-  usePolling(load, 3000);
+  usePolling(load, 4000, true, true);
 
   useEffect(() => {
     const tick = () => setClock(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }));

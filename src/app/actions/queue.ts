@@ -6,8 +6,9 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanSchedule, saudiNow, type Receiving } from "@/lib/queue/hours";
-import { branchReceiving, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
-import { branchTeam, quickServiceToday, quickShare, type TeamMember } from "@/lib/queue/presence-server";
+import { branchReceiving, settingsKey, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
+import { forget, keepFor } from "@/lib/queue/short-cache";
+import { branchTeam, quickShare, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
@@ -60,27 +61,38 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   if (!canUseDesk(a, branchId, kind)) return { error: "You do not work in this queue." };
   const admin = createAdminClient();
   const parts = (q: ReturnType<ReturnType<typeof admin.from>["select"]>) => (kind === "parts" ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts"));
-  const t = () => admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId);
-  const [open, noShows, held, served, settings, team, quick] = await Promise.all([
-    parts(t().in("status", ["waiting", "called", "in_service"])).order("queue_entry_at", { ascending: true }),
-    parts(t().eq("status", "no_show")).gte("queue_entry_at", startOfSaudiDay()).order("queue_entry_at", { ascending: false }).limit(10),
-    parts(t().eq("status", "held")).gte("held_at", new Date(Date.now() - DAY_MS).toISOString()).order("held_at", { ascending: false }),
-    parts(admin.from("self_audit_queue_tickets").select("id", { count: "exact", head: true }).eq("branch_id", branchId).eq("status", "completed")).gte("closed_at", startOfSaudiDay()),
+  const today = startOfSaudiDay();
+  // Every desk asks every few seconds: one read for all its lists; today's counts are kept for some seconds.
+  const [lists, done, settings, team] = await Promise.all([
+    parts(admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId))
+      .or(`status.in.(waiting,called,in_service),and(status.eq.held,held_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}"),and(status.eq.no_show,queue_entry_at.gte."${today}")`)
+      .order("queue_entry_at", { ascending: true }),
+    keepFor(`queue-done:${branchId}`, 10_000, async () => {
+      const { data, error } = await admin.from("self_audit_queue_tickets").select("advisor_id, status, service_mode, wip_service_type, served_at, closed_at").eq("branch_id", branchId).gte("served_at", today);
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    }).catch(() => []),
     branchSettings(branchId),
     branchTeam(branchId, kind),
-    kind === "service" ? quickServiceToday(branchId) : Promise.resolve({} as Record<string, number>),
   ]);
-  const rows = (open.data ?? []) as QueueTicket[];
+  if (lists.error) return { error: "The queue could not be read - trying again." };
+  const all = (lists.data ?? []) as QueueTicket[];
+  const rows = all.filter((tk) => tk.status === "waiting" || tk.status === "called" || tk.status === "in_service");
+  const noShows = all.filter((tk) => tk.status === "no_show").reverse().slice(0, 10);
+  const held = all.filter((tk) => tk.status === "held").sort((x, y) => (y.held_at ?? "").localeCompare(x.held_at ?? ""));
+  const served = done.filter((d) => d.status === "completed" && (d.service_mode === "spare_parts") === (kind === "parts") && Date.parse(d.closed_at ?? "") >= Date.parse(today)).length;
+  const quick: Record<string, number> = {};
+  if (kind === "service") for (const d of done) if (d.wip_service_type === "quick_service" && d.advisor_id) quick[d.advisor_id] = (quick[d.advisor_id] ?? 0) + 1;
   const active = rows.filter((tk) => tk.status !== "waiting").sort((x, y) => Number(y.advisor_id === a.user.id) - Number(x.advisor_id === a.user.id));
   return {
     me: { id: a.user.id, name: meName(a), role: a.role },
     waiting: rows.filter((tk) => tk.status === "waiting"),
     active: a.role === "manager" ? active : active.filter((tk) => tk.advisor_id === a.user.id),
-    noShows: (noShows.data ?? []) as QueueTicket[],
-    held: (held.data ?? []) as QueueTicket[],
+    noShows,
+    held,
     advisors: team.map((m) => ({ ...m, quickToday: quick[m.id] ?? 0 })),
     settings,
-    servedToday: served.count ?? 0,
+    servedToday: served,
     receiving: (await branchReceiving(branchId)).receiving,
     canManage: a.role === "manager" && !a.user.viewOnly,
   };
@@ -324,6 +336,7 @@ export async function saveWorkingHours(branchId: string, schedule: unknown): Pro
     .from("self_audit_queue_settings")
     .upsert({ branch_id: branchId, schedule: clean, updated_by: meName(a), updated_at: new Date().toISOString() });
   if (error) return { error: error.message };
+  forget(settingsKey(branchId));
   revalidatePath("/queue", "layout");
   return {};
 }
@@ -342,6 +355,7 @@ export async function setReceiving(branchId: string, mode: "auto" | "open" | "cl
       updated_at: new Date().toISOString(),
     });
   if (error) return { error: error.message };
+  forget(settingsKey(branchId));
   revalidatePath("/queue", "layout");
   return {};
 }
@@ -356,6 +370,7 @@ export async function saveQueueSettings(branchId: string, order: string[], fairn
     .from("self_audit_queue_settings")
     .upsert({ branch_id: branchId, priority_order: clean, fairness_enabled: !!fairnessEnabled, fairness_override_minutes: minutes, updated_by: meName(a), updated_at: new Date().toISOString() });
   if (error) return { error: error.message };
+  forget(settingsKey(branchId));
   revalidatePath("/queue", "layout");
   return {};
 }

@@ -198,16 +198,28 @@ export function useQueueLang() {
   return { lang, setLang, toggle: () => setLang(lang === "ar" ? "en" : "ar"), t, dir: lang === "ar" ? ("rtl" as const) : ("ltr" as const) };
 }
 
-/** Re-runs `fn` every `ms` and when the tab comes back to the front (phones pause background tabs). */
-export function usePolling(fn: () => void, ms: number, enabled = true) {
+/**
+ * Re-runs `fn` every `ms` and when the tab comes back to the front. Never a second time while the one before is still
+ * waiting for the server (a slow server would be asked more and more), and - unless `hidden` - not in a background tab.
+ */
+export function usePolling(fn: () => void | Promise<void>, ms: number, enabled = true, hidden = false) {
   useEffect(() => {
     if (!enabled) return;
-    const id = setInterval(fn, ms);
-    const onVis = () => document.visibilityState === "visible" && fn();
+    let since = 0;
+    const run = () => {
+      if (since && Date.now() - since < 30_000) return;
+      const mine = (since = Date.now());
+      const end = () => {
+        if (since === mine) since = 0;
+      };
+      Promise.resolve(fn()).then(end, end);
+    };
+    const id = setInterval(() => (hidden || document.visibilityState === "visible") && run(), ms);
+    const onVis = () => document.visibilityState === "visible" && run();
     document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [fn, ms, enabled]);
+  }, [fn, ms, enabled, hidden]);
 }

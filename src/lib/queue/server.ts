@@ -5,6 +5,7 @@ import { getCurrentUser, homePathFor, type CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { refuseWhileViewing } from "@/lib/view-as";
 import { DEFAULT_SETTINGS, fullOrder, type QueueSettings } from "@/lib/queue/core";
+import { keepFor } from "@/lib/queue/short-cache";
 import { cleanSchedule, receivingNow, saudiNow, type Override } from "@/lib/queue/hours";
 
 /**
@@ -82,9 +83,18 @@ export async function branchByCode(code: string): Promise<QueueBranch | null> {
 /** May this person work in this branch's queue? */
 export const canUseBranch = (a: QueueAccess, branchId: string) => a.allBranches || a.branchId === branchId;
 
+export const settingsKey = (branchId: string) => `queue-settings:${branchId}`;
+/** The branch's queue settings row (kept 10 seconds). Throws when it cannot be read. */
+const settingsRow = (branchId: string) =>
+  keepFor(settingsKey(branchId), 10_000, async () => {
+    const { data, error } = await createAdminClient().from("self_audit_queue_settings").select("*").eq("branch_id", branchId).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  });
+
 /** The branch's working hours and the reception manager's switch, and whether new customers are taken now. */
 export async function branchReceiving(branchId: string) {
-  const { data } = await createAdminClient().from("self_audit_queue_settings").select("schedule, receiving_override, override_date").eq("branch_id", branchId).maybeSingle();
+  const data = await settingsRow(branchId).catch(() => null);
   const schedule = cleanSchedule(data?.schedule);
   const override = (data?.receiving_override ?? null) as Override;
   const overrideDate = data?.override_date ?? null;
@@ -92,7 +102,7 @@ export async function branchReceiving(branchId: string) {
 }
 
 export async function branchSettings(branchId: string): Promise<QueueSettings> {
-  const { data } = await createAdminClient().from("self_audit_queue_settings").select("*").eq("branch_id", branchId).maybeSingle();
+  const data = await settingsRow(branchId).catch(() => null);
   if (!data) return DEFAULT_SETTINGS;
   return { priority_order: fullOrder(data.priority_order), fairness_enabled: data.fairness_enabled, fairness_override_minutes: data.fairness_override_minutes };
 }

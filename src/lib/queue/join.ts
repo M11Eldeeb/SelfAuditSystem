@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { modelFromText, modelName } from "@/lib/qc/constants";
 import { branchReceiving } from "@/lib/queue/server";
+import { keepFor } from "@/lib/queue/short-cache";
 import { canJoin, receivingText } from "@/lib/queue/hours";
 import { SPARE_PARTS_OPEN, normalizeMobile, saudiDate, startOfSaudiDay, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 
@@ -24,6 +25,9 @@ export async function openBranch(branchId: string) {
     .maybeSingle();
   return data && data.active && data.queue_code ? data : null;
 }
+
+/** The same for the screens that ask every few seconds (kept 15 seconds). */
+export const openBranchKept = (branchId: string) => keepFor(`queue-branch:${branchId}`, 15_000, () => openBranch(branchId));
 
 /** What the kiosk shows the customer to confirm: the vehicle (model when known, the VIN's last 6) and the service. */
 export type AppointmentInfo = {

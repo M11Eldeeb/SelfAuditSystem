@@ -8,7 +8,8 @@ import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { branchReceiving, getQueueAccess } from "@/lib/queue/server";
 import { breakEndsAt, estimateWait, type Receiving } from "@/lib/queue/hours";
-import { DAY_MS, createTicket, findAppointment, isUuid, openBranch, wipDigits, type AppointmentInfo as Info, type AppointmentMatch, type JoinInput } from "@/lib/queue/join";
+import { DAY_MS, createTicket, findAppointment, isUuid, openBranch, openBranchKept, wipDigits, type AppointmentInfo as Info, type AppointmentMatch, type JoinInput } from "@/lib/queue/join";
+import { keepFor } from "@/lib/queue/short-cache";
 import { normalizeMobile, startOfSaudiDay, type QueueTicket } from "@/lib/queue/core";
 
 const ACTIVE = ["waiting", "called", "in_service"] as const;
@@ -130,7 +131,11 @@ export async function getTicketView(ticketId: string): Promise<TicketView | null
     .eq("id", ticketId)
     .maybeSingle();
   if (!tk) return null;
-  const { data: branch } = await admin.from("self_audit_branches").select("name, name_ar, queue_code").eq("id", tk.branch_id).maybeSingle();
+  const branch = await keepFor(`queue-branch-name:${tk.branch_id}`, 60_000, async () => {
+    const { data, error } = await admin.from("self_audit_branches").select("name, name_ar, queue_code").eq("id", tk.branch_id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  }).catch(() => null);
   let position: number | null = null;
   if (tk.status === "waiting") {
     let q = admin
@@ -186,9 +191,9 @@ export type DisplayCall = { id: string; ticket_number: string | null; advisor_na
 
 /** The branch TV: today's latest calls (ticket number and advisor only) and how many are waiting. */
 export async function getDisplayView(branchId: string): Promise<{ calls: DisplayCall[]; waiting: number; receiving: Receiving } | null> {
-  if (!(await openBranch(branchId))) return null;
+  if (!(await openBranchKept(branchId))) return null;
   const admin = createAdminClient();
-  const [{ data }, { count }] = await Promise.all([
+  const [{ data, error }, { count }] = await Promise.all([
     admin
       .from("self_audit_queue_tickets")
       .select("id, ticket_number, advisor_name, status, served_at, service_mode")
@@ -199,6 +204,7 @@ export async function getDisplayView(branchId: string): Promise<{ calls: Display
       .limit(6),
     admin.from("self_audit_queue_tickets").select("id", { count: "exact", head: true }).eq("branch_id", branchId).eq("status", "waiting"),
   ]);
+  if (error) return null; // the TV keeps what it shows
   return {
     calls: (data ?? []).map(({ service_mode, ...r }) => ({ ...r, parts: service_mode === "spare_parts" })),
     waiting: count ?? 0,

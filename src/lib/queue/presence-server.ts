@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { branchReceiving, effectiveQueueRole } from "@/lib/queue/server";
+import { keepFor } from "@/lib/queue/short-cache";
 import { saudiNow } from "@/lib/queue/hours";
 import { startOfSaudiDay } from "@/lib/queue/core";
 import { arrivalCredit, fairCounts, presenceNow, type Presence, type PresenceRow } from "@/lib/queue/presence";
@@ -14,8 +15,12 @@ export type TeamMember = { id: string; name: string; presence: Presence };
 
 /** The branch's advisors (service or spare parts) with their status now. Throws when it cannot be read. */
 export async function branchTeam(branchId: string, kind: QueueKind): Promise<TeamMember[]> {
-  const [{ data: users }, { data: rows, error }, hours] = await Promise.all([
-    createAdminClient().from("self_audit_users").select("id, full_name, email, role, queue_role").eq("branch_id", branchId).order("full_name"),
+  const [users, { data: rows, error }, hours] = await Promise.all([
+    keepFor(`queue-users:${branchId}`, 30_000, async () => {
+      const { data, error } = await createAdminClient().from("self_audit_users").select("id, full_name, email, role, queue_role").eq("branch_id", branchId).order("full_name");
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    }),
     presenceTable().select("user_id, status, at, quick_credit, set_by, set_by_name").eq("branch_id", branchId).eq("day", saudiNow().date).order("at", { ascending: false }),
     branchReceiving(branchId),
   ]);
@@ -23,7 +28,7 @@ export async function branchTeam(branchId: string, kind: QueueKind): Promise<Tea
   const latest = new Map<string, PresenceRow>();
   for (const r of (rows ?? []) as PresenceRow[]) if (!latest.has(r.user_id)) latest.set(r.user_id, r);
   const date = hours.override ? saudiNow().date : null;
-  return (users ?? [])
+  return users
     .filter((u) => effectiveQueueRole(u) === (kind === "parts" ? "parts_advisor" : "advisor"))
     .map((u) => ({ id: u.id, name: u.full_name || u.email, presence: presenceNow(latest.get(u.id), hours.schedule, hours.override, date) }));
 }

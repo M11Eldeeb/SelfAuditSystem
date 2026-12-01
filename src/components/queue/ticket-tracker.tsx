@@ -56,7 +56,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
     alertIfCalled(v);
   }, [initial.ticket.id, alertIfCalled]);
   const live = tk.status === "waiting" || tk.status === "called" || tk.status === "in_service" || tk.status === "held";
-  usePolling(refresh, 4000, live);
+  usePolling(refresh, 5000, live, true);
   useEffect(() => {
     const first = setTimeout(() => alertIfCalled(initial), 0);
     return () => clearTimeout(first);

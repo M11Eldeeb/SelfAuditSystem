@@ -56,7 +56,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
     const b = await getDeskBoard(branch.id, kind);
     if (!("error" in b)) startTransition(() => setBoard(b));
   }, [branch.id, kind]);
-  usePolling(refresh, 3000);
+  usePolling(refresh, 4000);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
