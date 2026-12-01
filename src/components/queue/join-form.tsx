@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkExistingTicket, joinQueue, knownCustomerName, lookupAppointment, rejoinHeldTicket, type AppointmentInfo } from "@/app/actions/queue-public";
@@ -54,6 +54,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
   const [note, setNote] = useState("");
   const [wipNumber, setWipNumber] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // a second tap before the page changes
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<{ type: "active" | "held"; id: string; ticketNumber: string } | null>(null);
   const [appt, setAppt] = useState<AppointmentInfo | null>(null); // today's appointment
@@ -195,12 +196,14 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
   }
 
   async function submit() {
-    if (!mode) return;
+    if (!mode || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
-    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip ?? wipNumber, appointmentTime: mode === "appointment" && manual ? apptTime : null, note });
+    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip ?? wipNumber, appointmentTime: mode === "appointment" && manual ? apptTime : null, note }).catch(() => ({ id: undefined, error: undefined }));
     if (r.id) router.push(`/q/t/${r.id}`);
     else {
+      sending.current = false;
       setBusy(false);
       setError(r.error ?? t("Something went wrong.", "حدث خطأ."));
     }

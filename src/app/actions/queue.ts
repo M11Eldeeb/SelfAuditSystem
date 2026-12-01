@@ -158,7 +158,12 @@ type TicketUpdate = Database["public"]["Tables"]["self_audit_queue_tickets"]["Up
 async function update(a: QueueAccess, ticketId: string, from: TicketStatus[], values: TicketUpdate): Promise<{ error?: string }> {
   const tk = await ticketFor(a, ticketId);
   if (!tk) return { error: "Ticket not found." };
-  const { data, error } = await createAdminClient().from("self_audit_queue_tickets").update(values).eq("id", ticketId).in("status", from).select("id");
+  // A called customer belongs to the advisor who called first: another advisor cannot change the ticket (a manager may).
+  const taken = a.role !== "manager" && (tk.status === "called" || tk.status === "in_service");
+  if (taken && tk.advisor_id && tk.advisor_id !== a.user.id) return { error: `${tk.advisor_name ?? "Another advisor"} has this customer. · العميل لدى ${tk.advisor_name ?? "مستشار آخر"}.` };
+  let q = createAdminClient().from("self_audit_queue_tickets").update(values).eq("id", ticketId).in("status", from);
+  if (taken && tk.advisor_id) q = q.eq("advisor_id", a.user.id);
+  const { data, error } = await q.select("id");
   if (error) return { error: error.message };
   return data?.length ? {} : { error: "This ticket has already moved on." };
 }

@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { modelFromText, modelName } from "@/lib/qc/constants";
 import { branchReceiving } from "@/lib/queue/server";
 import { canJoin, receivingText } from "@/lib/queue/hours";
-import { SPARE_PARTS_OPEN, normalizeMobile, saudiDate, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { SPARE_PARTS_OPEN, normalizeMobile, saudiDate, startOfSaudiDay, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 
 // Joining the queue: the customer's appointment and the new ticket. Used by the public pages (kiosk / QR) and by the
 // reception screen (with who added it).
@@ -114,6 +114,23 @@ export type JoinInput = {
   note?: string | null;
 };
 
+/**
+ * The customer's open ticket of today in this queue (service or spare parts): the same mobile or the same appointment.
+ * The earliest one, so two sent at the same moment agree on which stays.
+ */
+async function openTicketToday(branchId: string, parts: boolean, mobile: string, appointmentId: string | null): Promise<{ id: string; ticket_number: string | null } | null> {
+  let q = createAdminClient()
+    .from("self_audit_queue_tickets")
+    .select("id, ticket_number")
+    .eq("branch_id", branchId)
+    .in("status", ["waiting", "called", "in_service"])
+    .gte("created_at", startOfSaudiDay());
+  q = parts ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts");
+  q = appointmentId ? q.or(`mobile.eq.${mobile},appointment_id.eq.${appointmentId}`) : q.eq("mobile", mobile);
+  const { data } = await q.order("created_at", { ascending: true }).order("id", { ascending: true }).limit(1).maybeSingle();
+  return data ?? null;
+}
+
 /** `addedBy`: the receptionist (or manager) who adds the customer; null when the customer joins by themselves. */
 export async function createTicket(input: JoinInput, addedBy: { id: string; name: string } | null): Promise<{ id?: string; ticketNumber?: string; error?: string }> {
   const branch = await openBranch(input.branchId);
@@ -157,6 +174,12 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
     if (needsWip && !same) changes.services = { from: match.services, to: services };
   }
 
+  // One ticket per customer: the join sent twice (a second tap, a refresh, a second phone) opens the ticket already there -
+  // otherwise two advisors call the same customer.
+  const parts = mode === "spare_parts";
+  const open = await openTicketToday(branch.id, parts, mobile, appointment?.id ?? null);
+  if (open) return { id: open.id, ticketNumber: open.ticket_number ?? "" };
+
   const { data, error } = await createAdminClient()
     .from("self_audit_queue_tickets")
     .insert({
@@ -178,5 +201,16 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
     .select("id, ticket_number")
     .single();
   if (error || !data) return { error: "Something went wrong. Please try again. · حدث خطأ، حاول مرة أخرى." };
+  // Two joins at the very same moment both passed the check above: the earlier ticket stays, this one is cancelled.
+  const first = await openTicketToday(branch.id, parts, mobile, appointment?.id ?? null);
+  if (first && first.id !== data.id) {
+    const { data: gone } = await createAdminClient()
+      .from("self_audit_queue_tickets")
+      .update({ status: "cancelled", closed_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .eq("status", "waiting")
+      .select("id");
+    if (gone?.length) return { id: first.id, ticketNumber: first.ticket_number ?? "" };
+  }
   return { id: data.id, ticketNumber: data.ticket_number ?? "" };
 }
