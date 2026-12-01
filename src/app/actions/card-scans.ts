@@ -25,7 +25,6 @@ export async function saveCardScan(fields: CardFields, photo: string | null): Pr
   const u = await reader();
   if (!u || u.viewOnly) return { error: "Not available for this account." };
   const f = cleanCard(fields);
-  f.vin = f.vin.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 17);
   if (!f.model) f.model = (await modelOfVin(f.vin).catch(() => null)) ?? "";
   const jpeg = typeof photo === "string" && photo.length < 900_000 && /^[A-Za-z0-9+/=]+$/.test(photo) ? photo : null;
   await table().delete().lt("created_at", new Date(Date.now() - KEEP_MS).toISOString());
