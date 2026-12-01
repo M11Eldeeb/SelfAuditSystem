@@ -43,9 +43,9 @@ export const CHUNK_TIMEOUT_MS = 45_000;
  * request is ever in flight at CONCURRENCY=1). Always call `clear()` once
  * the request settles, success or failure, to release the timer.
  */
-export function createChunkAbort(): { signal: AbortSignal; controller: AbortController; clear: () => void } {
+export function createChunkAbort(timeoutMs = CHUNK_TIMEOUT_MS): { signal: AbortSignal; controller: AbortController; clear: () => void } {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), CHUNK_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   return { signal: controller.signal, controller, clear: () => clearTimeout(timeoutId) };
 }
 
@@ -59,9 +59,10 @@ export function createChunkAbort(): { signal: AbortSignal; controller: AbortCont
 async function postJsonOnce(
   url: string,
   body: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = CHUNK_TIMEOUT_MS
 ): Promise<{ error?: string; [key: string]: unknown }> {
-  const abort = signal ? null : createChunkAbort();
+  const abort = signal ? null : createChunkAbort(timeoutMs);
   let res: Response;
   try {
     res = await fetch(url, {
@@ -199,4 +200,31 @@ export async function runChunksWithConcurrency<T>(
   await Promise.all(workers);
 
   return { error: firstError, cancelled: !firstError && !!isCancelled?.(), results };
+}
+
+/**
+ * For a write that the server lets run long (the claims chunks, up to 2 minutes): waits up to 3 minutes for each
+ * attempt and, when the database is busy, waits longer between attempts (5 s, 15 s, 30 s, 60 s, 90 s) instead of
+ * hammering it - a cancelled write throws its work away, so retrying fast only makes a busy disk busier.
+ * `onWait` tells the page it is waiting. `isCancelled` stops the waiting early.
+ */
+export async function postJsonPatiently(
+  url: string,
+  body: unknown,
+  opts: { onWait?: (seconds: number, attempt: number) => void; isCancelled?: () => boolean } = {}
+): Promise<{ error?: string; [key: string]: unknown }> {
+  const waits = [5, 15, 30, 60, 90];
+  let last: { error?: string; [key: string]: unknown } = { error: "unknown error." };
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
+    if (opts.isCancelled?.()) return { error: "cancelled." };
+    last = await postJsonOnce(url, body, undefined, 180_000);
+    if (!last.error) return last;
+    // A refusal (signed out, not allowed, bad request) does not get better by waiting.
+    if (/not signed in|only warranty officers|malformed|no longer exists/i.test(last.error)) return last;
+    if (attempt < waits.length) {
+      opts.onWait?.(waits[attempt], attempt + 1);
+      await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
+    }
+  }
+  return last;
 }

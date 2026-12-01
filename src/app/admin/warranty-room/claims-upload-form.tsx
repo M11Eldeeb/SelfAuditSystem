@@ -10,6 +10,7 @@ import { loadStoredClaims, splitClaims, MANIFEST_PAGE_SIZE, type ManifestEntry }
 import { currentYearMonth } from "@/lib/month";
 import {
   postJsonWithRetry,
+  postJsonPatiently,
   supabaseWithRetry,
   runChunksWithConcurrency,
   createPhaseTimer,
@@ -50,9 +51,12 @@ type UploadState =
 // retries on failure (supabaseWithRetry) - every write below is idempotent
 // (upsert on a natural key), so re-sending one after a transient failure is
 // always safe.
-// 100 since 2026-12: a 300-claim chunk took about 4 s (the claim settlement copy kept by a trigger is most of it) and
-// went over the 8 s statement limit when the disk was busy, so the December upload stopped twice partway.
-const NETWORK_CHUNK_SIZE = 100;
+// New and changed claims are written by the server (/api/claims/upload/chunk, up to 2 minutes per write) in chunks
+// of 200; a chunk that still fails after waiting is split in halves (down to 25 claims) and sent again, so a busy
+// database slows the upload down but does not stop it. Uploading again is always safe: claims already written match
+// the file and are skipped.
+const NETWORK_CHUNK_SIZE = 200;
+const SMALLEST_CHUNK = 25;
 const KEPT_CHUNK_SIZE = 3000;
 const CONCURRENCY = 1;
 const PART_DETAILS_SHEET = "Part Details";
@@ -243,27 +247,33 @@ export function ClaimsUploadForm({ branches, onUploaded }: { branches: Branch[];
       const claimChunks: ParsedClaimRow[][] = [];
       for (let i = 0; i < toWrite.length; i += NETWORK_CHUNK_SIZE) claimChunks.push(toWrite.slice(i, i + NETWORK_CHUNK_SIZE));
 
-      const { error: chunkError, cancelled } = await runChunksWithConcurrency(
-        claimChunks,
-        (chunk) =>
-          supabaseWithRetry(
-            async (signal) =>
-              await supabase
-                .from("self_audit_claims")
-                .upsert(
-                  chunk.map((c) => ({ ...c, upload_batch_id: batchId })),
-                  { onConflict: "branch_id,claim_number" }
-                )
-                .abortSignal(signal),
-            (controller) => (abortControllerRef.current = controller)
-          ),
-        CONCURRENCY,
-        (done, total) => {
-          setProgress(`Uploading new and changed claims - ${Math.min(done * NETWORK_CHUNK_SIZE, toWrite.length)} of ${toWrite.length}`);
-          setProgressPercent((done / total) * 100);
-        },
-        () => cancelledRef.current
-      );
+      let written = 0;
+      const showWritten = () => {
+        setProgress(`Uploading new and changed claims - ${written} of ${toWrite.length}`);
+        setProgressPercent((written / Math.max(1, toWrite.length)) * 100);
+      };
+      const writeChunk = async (rows: ParsedClaimRow[]): Promise<{ error?: string }> => {
+        const r = await postJsonPatiently(
+          "/api/claims/upload/chunk",
+          { batchId, rows },
+          {
+            onWait: (secs, attempt) => setProgress(`The database is busy - waiting ${secs} s and trying again (attempt ${attempt + 1}). ${written} of ${toWrite.length} claims saved; keep this page open.`),
+            isCancelled: () => cancelledRef.current,
+          },
+        );
+        if (!r.error) {
+          written += rows.length;
+          showWritten();
+          return {};
+        }
+        if (cancelledRef.current || rows.length <= SMALLEST_CHUNK || /not signed in|only warranty officers|no longer exists/i.test(r.error)) return { error: r.error };
+        // Still failing: the same claims in two smaller writes.
+        const half = Math.ceil(rows.length / 2);
+        const first = await writeChunk(rows.slice(0, half));
+        if (first.error) return first;
+        return writeChunk(rows.slice(half));
+      };
+      const { error: chunkError, cancelled } = await runChunksWithConcurrency(claimChunks, (chunk) => writeChunk(chunk), CONCURRENCY, undefined, () => cancelledRef.current);
       timer.mark("Upload claims");
       if (chunkError) {
         setState({ error: `Upload failed partway through: ${chunkError}. Uploading again is safe - already-uploaded rows just get updated in place.`, skipped, timing: timer.summary() });
