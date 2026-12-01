@@ -9,6 +9,9 @@ import { DeleteCycleButton } from "./delete-cycle-button";
 import { expireOverdueAssignments } from "@/lib/expire-assignments";
 import { deadlineCountdown, isPastDeadline } from "@/lib/cycle";
 
+// Never at build time: it reads (and expires) the live assignments, so a slow database failed the whole deployment.
+export const dynamic = "force-dynamic";
+
 export default async function CyclesPage() {
   await expireOverdueAssignments();
   const supabase = await createClient();
