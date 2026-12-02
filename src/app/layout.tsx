@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ScrollActivity } from "@/components/scroll-activity";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
@@ -8,9 +8,13 @@ import { ViewAsBanner } from "@/components/view-as-banner";
 import { WelcomeIntro } from "@/components/welcome-intro";
 import { WELCOME_INIT_SCRIPT } from "@/components/welcome-intro-script";
 
-const inter = Inter({
+// Inter variable font (SIL Open Font License, see fonts/OFL.txt), latin, weights 100-900, kept in
+// the repo (from Fontsource 5.3.0) so the build never has to download it from Google Fonts.
+const inter = localFont({
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+  style: "normal",
   variable: "--font-inter",
-  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
