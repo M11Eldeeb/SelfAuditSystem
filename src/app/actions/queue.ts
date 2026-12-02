@@ -201,7 +201,23 @@ export async function callNextCustomer(branchId: string, kind: Kind, outOfTurn?:
           if (data?.length && (await claim(a, quick.id))) return { ticketId: quick.id };
           continue;
         }
-        if (turnOf.length) return { held: { ticketId: quick.id, ticketNumber: quick.ticket_number, customer: quick.customer_name, mine: mineCount, turnOf } };
+        if (turnOf.length) {
+          // The only customer waiting, and everyone whose turn it is has a customer now: no need to wait for them.
+          if (waiting.length === 1) {
+            const { data: busy } = await admin
+              .from("self_audit_queue_tickets")
+              .select("advisor_id")
+              .in("advisor_id", turnOf.map((t) => t.id))
+              .in("status", ["called", "in_service"])
+              .gte("served_at", startOfSaudiDay());
+            const withCustomer = new Set((busy ?? []).map((b) => b.advisor_id));
+            if (turnOf.every((t) => withCustomer.has(t.id))) {
+              if (await claim(a, quick.id)) return { ticketId: quick.id };
+              continue;
+            }
+          }
+          return { held: { ticketId: quick.id, ticketNumber: quick.ticket_number, customer: quick.customer_name, mine: mineCount, turnOf } };
+        }
       }
       return { error: "No customer for you right now. · لا يوجد عميل متاح لك الآن." };
     }
