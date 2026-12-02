@@ -35,7 +35,7 @@ export function ReviewPanel({ claimId }: { claimId: string }) {
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="grid grid-cols-3 gap-2">
         <button type="button" disabled={!!busy} onClick={() => decide("approve")} className="rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-          {busy === "approve" ? "..." : "Approve"}
+          {busy === "approve" ? "..." : "Documents Completed"}
         </button>
         <button type="button" disabled={!!busy} onClick={() => decide("return")} className="rounded-lg bg-amber-500 px-3 py-2.5 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
           {busy === "return" ? "..." : "Return"}

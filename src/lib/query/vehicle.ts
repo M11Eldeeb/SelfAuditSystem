@@ -362,7 +362,7 @@ export async function runVehicleQuery(user: CurrentUser, input: string, branchId
     links: rj.map((r) => (base ? `${base}/rejected-claims/${r.id}` : null)),
   });
 
-  const TC_STATUS: Record<string, string> = { uploading: "Draft", submitted: "Waiting for review", returned: "Returned to technician", approved: "Approved", rejected: "Rejected" };
+  const TC_STATUS: Record<string, string> = { uploading: "Draft", submitted: "Waiting for review", returned: "Returned to technician", approved: "Documents completed", rejected: "Rejected" };
   type Tc = { id: string; claim_no: string; work_order: string; status: string; technician_name: string; submitted_at: string | null; created_at: string };
   const tc = ((techClaims.data ?? []) as Tc[]).filter((t) => t.status !== "uploading");
   sections.push({

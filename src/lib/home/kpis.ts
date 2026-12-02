@@ -34,8 +34,8 @@ async function technicianKpis(user: CurrentUser, base: string): Promise<HomeKpi[
   const returned = rows.filter((r) => r.status === "returned").length;
   return [
     { label: "Claims submitted", value: String(submitted.length), href: base },
-    { label: "Approved first time", value: pct(firstTime.length, decided.length), note: `${firstTime.length} of ${decided.length} decided claims`, tone: decided.length && firstTime.length / decided.length >= 0.8 ? "good" : undefined },
-    { label: "Approval rate", value: pct(approved.length, decided.length), note: `${approved.length} approved` },
+    { label: "Documents completed first time", value: pct(firstTime.length, decided.length), note: `${firstTime.length} of ${decided.length} decided claims`, tone: decided.length && firstTime.length / decided.length >= 0.8 ? "good" : undefined },
+    { label: "Documents completed rate", value: pct(approved.length, decided.length), note: `${approved.length} documents completed` },
     { label: "Returned to fix", value: String(returned), tone: returned ? "bad" : undefined, href: base },
   ];
 }

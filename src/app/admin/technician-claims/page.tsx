@@ -16,7 +16,7 @@ export default async function OfficerTechClaimsPage({ searchParams }: { searchPa
   const tabs = [
     { key: "submitted", label: "Waiting for review", count: counts.submitted },
     { key: "returned", label: "Returned", count: counts.returned },
-    { key: "approved", label: "Approved", count: counts.approved },
+    { key: "approved", label: "Documents completed", count: counts.approved },
     { key: "rejected", label: "Rejected", count: counts.rejected },
     { key: "all", label: "All" },
   ];

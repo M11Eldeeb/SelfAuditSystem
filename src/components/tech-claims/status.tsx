@@ -5,7 +5,7 @@ export const STATUS_LABEL: Record<TechClaimStatus, string> = {
   uploading: "Draft",
   submitted: "Waiting for review",
   returned: "Returned to technician",
-  approved: "Approved",
+  approved: "Documents completed",
   rejected: "Rejected",
 };
 
