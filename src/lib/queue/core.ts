@@ -57,6 +57,11 @@ export type QueueTicket = {
   transferred_from_name?: string | null;
   transferred_at?: string | null;
   transfer_note?: string | null;
+  /** A Quick Service customer served out of the fair-share turn (the advisor whose turn it was was not available). */
+  out_of_turn_by_name?: string | null;
+  out_of_turn_for?: { id: string; name: string }[] | null;
+  out_of_turn_note?: string | null;
+  out_of_turn_at?: string | null;
 };
 
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };

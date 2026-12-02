@@ -21,6 +21,8 @@ import {
   transferToManager,
   type DeskAdvisor,
   type DeskBoard,
+  type HeldQuick,
+  type OutOfTurn,
   type TicketAppointment,
 } from "@/app/actions/queue";
 import type { OpenWip } from "@/lib/queue/open-wips";
@@ -52,6 +54,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
   const [completing, setCompleting] = useState<QueueTicket | null>(null);
   const [assigning, setAssigning] = useState<{ ticket: QueueTicket; advisorId: string } | null>(null);
   const [handing, setHanding] = useState<QueueTicket | null>(null);
+  const [heldQuick, setHeldQuick] = useState<HeldQuick | null>(null);
   const [, startTransition] = useTransition();
 
   const manager = board.me.role === "manager";
@@ -79,7 +82,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
     try {
       const r = await fn();
       if (r.error) setMessage({ text: r.error, bad: true });
-      else if (ok) setMessage({ text: ok });
+      else if (ok || typeof r.note === "string") setMessage({ text: typeof r.note === "string" ? r.note : ok! });
       await refresh();
     } finally {
       setBusy(null);
@@ -135,6 +138,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
       </div>
 
       {meNow && <MyPresence me={meNow} onChange={onPresence} lastOne={alone} />}
+      {board.outOfTurn.length > 0 && <OutOfTurnList list={board.outOfTurn} meId={board.me.id} manager={manager} />}
 
       <div className={away && mine.length === 0 ? "hidden" : "grid gap-5 lg:grid-cols-12"}>
         <section className="space-y-4 lg:col-span-5">
@@ -142,7 +146,13 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-neutral-200/70">
               <button
                 type="button"
-                onClick={() => run("next", () => callNextCustomer(branch.id, kind), "Customer called.")}
+                onClick={() =>
+                  run("next", async () => {
+                    const r = await callNextCustomer(branch.id, kind);
+                    if (r.held) setHeldQuick(r.held);
+                    return r.held ? {} : r.ticketId ? { ...r, note: "Customer called." } : r;
+                  })
+                }
                 disabled={!!busy || board.waiting.length === 0 || mine.length > 0}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 py-4 text-base font-bold text-white shadow-[0_4px_14px_rgba(196,18,26,0.3)] disabled:opacity-40"
               >
@@ -366,6 +376,19 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
         />
       )}
 
+      {heldQuick && (
+        <OutOfTurnDialog
+          held={heldQuick}
+          busy={!!busy}
+          onCancel={() => setHeldQuick(null)}
+          onServe={(note) => {
+            const h = heldQuick;
+            setHeldQuick(null);
+            void run("next", () => callNextCustomer(branch.id, kind, { ticketId: h.ticketId, note }), "Customer called.");
+          }}
+        />
+      )}
+
       {handing && (
         <TransferDialog
           tk={handing}
@@ -561,6 +584,68 @@ function Session({
         </button>
       </div>
     </div>
+  );
+}
+
+/** The only customer left is a Quick Service one that is another advisor's fair-share turn: serve anyway, saying why. */
+function OutOfTurnDialog({ held, busy, onCancel, onServe }: { held: HeldQuick; busy: boolean; onCancel: () => void; onServe: (note: string) => void }) {
+  const [sure, setSure] = useState(false);
+  const [note, setNote] = useState("");
+  const names = held.turnOf.map((t) => t.name).join(" / ");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Another advisor's turn">
+      <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl">
+        <h2 className="text-lg font-semibold text-neutral-900">
+          {held.ticketNumber} is {names}&apos;s turn
+        </h2>
+        <p className="text-sm text-neutral-600">
+          Quick Service is shared fairly: {held.turnOf.map((t) => `${t.name} has had ${t.count}`).join(", ")} today, you have had {held.mine}. It is the only customer waiting.
+        </p>
+        <p className="text-sm text-neutral-600" dir="rtl">
+          الخدمة السريعة توزع بالتساوي، والدور الآن على {names}.
+        </p>
+        <label className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950 ring-1 ring-amber-200">
+          <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="mt-0.5 h-4 w-4" />
+          <span>
+            I confirm {names} is not available now, so I serve this customer.
+            <span className="mt-0.5 block font-normal" dir="rtl">
+              أؤكد أن {names} غير متاح الآن.
+            </span>
+          </span>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-semibold text-neutral-800">Note (optional)</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Omar is with a customer at the car" className="h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" />
+        </label>
+        <p className="text-xs text-neutral-500">The reception manager and {names} will see that you served this customer, and your note.</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={onCancel} className={`${ghost} flex-1`}>
+            Cancel
+          </button>
+          <button type="button" disabled={!sure || busy} onClick={() => onServe(note)} className={`${primary} flex-1`}>
+            Serve the customer
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Today's Quick Service customers served out of turn: the manager sees all, an advisor those that concern them. */
+function OutOfTurnList({ list, meId, manager }: { list: OutOfTurn[]; meId: string; manager: boolean }) {
+  return (
+    <section className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-950 ring-1 ring-amber-200">
+      <h2 className="mb-2 font-semibold">Quick Service served out of turn today</h2>
+      <ul className="space-y-1.5">
+        {list.map((s, i) => (
+          <li key={`${s.ticketNumber}-${i}`}>
+            <strong>{s.ticketNumber}</strong> · {s.byId === meId ? "you served it" : `${s.by ?? "An advisor"} served it`}
+            {s.turnOf.length > 0 && ` - it was ${s.turnOf.some((t) => t.id === meId) && !manager ? "your" : `${s.turnOf.map((t) => t.name).join(" / ")}'s`} turn`} · {apptTime(s.at)}
+            {s.note && <span className="text-amber-800"> · “{s.note}”</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

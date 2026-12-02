@@ -11,7 +11,7 @@ import { forget, keepFor } from "@/lib/queue/short-cache";
 import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
 import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
-import { ALL_TIERS, callOrder, fullOrder, pickNext, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
+import { ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 
 type Kind = "service" | "parts";
@@ -41,6 +41,8 @@ async function ticketFor(a: QueueAccess, ticketId: string) {
 const meName = (a: QueueAccess) => a.user.full_name || a.user.email;
 
 export type DeskAdvisor = TeamMember & { quickToday: number };
+/** Today's Quick Service customers served out of the fair-share turn. */
+export type OutOfTurn = { ticketNumber: string | null; by: string | null; byId: string | null; turnOf: { id: string; name: string }[]; note: string | null; at: string };
 export type DeskBoard = {
   me: { id: string; name: string; role: QueueAccess["role"] };
   waiting: QueueTicket[];
@@ -51,6 +53,8 @@ export type DeskBoard = {
   advisors: DeskAdvisor[];
   settings: QueueSettings;
   servedToday: number;
+  /** The reception manager: all of today's; an advisor: those that were their turn or that they served. */
+  outOfTurn: OutOfTurn[];
   receiving: Receiving;
   /** A manager who may change things (not view only). */
   canManage: boolean;
@@ -64,7 +68,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   const parts = (q: ReturnType<ReturnType<typeof admin.from>["select"]>) => (kind === "parts" ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts"));
   const today = startOfSaudiDay();
   // Every desk asks every few seconds: one read for all its lists; today's counts are kept for some seconds.
-  const [lists, done, settings, team] = await Promise.all([
+  const [lists, done, settings, team, skipped] = await Promise.all([
     parts(admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId))
       .or(`status.in.(waiting,called,in_service),and(status.eq.held,held_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}"),and(status.eq.no_show,queue_entry_at.gte."${today}")`)
       .order("queue_entry_at", { ascending: true }),
@@ -75,6 +79,19 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     }).catch(() => []),
     branchSettings(branchId),
     branchTeam(branchId, kind),
+    kind === "service"
+      ? keepFor(`queue-out-of-turn:${branchId}`, 10_000, async () => {
+          const { data, error } = await admin
+            .from("self_audit_queue_tickets")
+            .select("ticket_number, advisor_id, advisor_name, out_of_turn_by_name, out_of_turn_for, out_of_turn_note, out_of_turn_at")
+            .eq("branch_id", branchId)
+            .gte("out_of_turn_at", today)
+            .order("out_of_turn_at", { ascending: false })
+            .limit(30);
+          if (error) throw new Error(error.message);
+          return data ?? [];
+        }).catch(() => [])
+      : Promise.resolve([]),
   ]);
   if (lists.error) return { error: "The queue could not be read - trying again." };
   const all = (lists.data ?? []) as QueueTicket[];
@@ -94,6 +111,9 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     advisors: team.map((m) => ({ ...m, quickToday: quick[m.id] ?? 0 })),
     settings,
     servedToday: served,
+    outOfTurn: skipped
+      .map((s) => ({ ticketNumber: s.ticket_number, by: s.out_of_turn_by_name, byId: s.advisor_id, turnOf: s.out_of_turn_for ?? [], note: s.out_of_turn_note, at: s.out_of_turn_at! }))
+      .filter((s) => a.role === "manager" || s.byId === a.user.id || s.turnOf.some((t) => t.id === a.user.id)),
     receiving: (await branchReceiving(branchId)).receiving,
     canManage: a.role === "manager" && !a.user.viewOnly,
   };
@@ -132,8 +152,16 @@ async function claim(a: QueueAccess, ticketId: string): Promise<boolean> {
 
 const ONE_AT_A_TIME = "Finish the customer with you first (Complete, Transfer or Back to queue). · أنهِ خدمة العميل الحالي أولاً.";
 
-/** "Call next customer": the ranking of the branch settings; a ticket someone else took first is skipped. */
-export async function callNextCustomer(branchId: string, kind: Kind): Promise<{ ticketId?: string; error?: string }> {
+/** A Quick Service customer this advisor may not take now: it is another advisor's fair-share turn. */
+export type HeldQuick = { ticketId: string; ticketNumber: string | null; customer: string; mine: number; turnOf: { id: string; name: string; count: number }[] };
+
+/**
+ * "Call next customer": the ranking of the branch settings; a ticket someone else took first is skipped. When the only
+ * customer left is a Quick Service one that is another advisor's fair-share turn, it says whose (`held`); the advisor may
+ * then serve them anyway (`outOfTurn`), confirming that advisor is not available - recorded, and shown to the reception
+ * manager and to that advisor.
+ */
+export async function callNextCustomer(branchId: string, kind: Kind, outOfTurn?: { ticketId: string; note: string }): Promise<{ ticketId?: string; error?: string; held?: HeldQuick }> {
   const a = await access();
   if (!canUseDesk(a, branchId, kind)) return { error: "You do not work in this queue." };
   const away = await notAvailable(a, branchId, kind);
@@ -153,7 +181,30 @@ export async function callNextCustomer(branchId: string, kind: Kind): Promise<{ 
       kind === "parts"
         ? waiting.find((tk) => tk.preassigned_advisor_id === a.user.id && tk.preassign_urgent) ?? callOrder(mine, settings)[0] ?? null
         : pickNext(waiting, a.user.id, counts, settings);
-    if (!next) return { error: "No customer for you right now. · لا يوجد عميل متاح لك الآن." };
+    if (!next) {
+      // The Quick Service customer waiting for another advisor's turn (the advisors with fewer today, at the desk now).
+      const open = waiting.filter((tk) => !tk.preassigned_advisor_id || tk.preassigned_advisor_id === a.user.id);
+      const quick = kind === "service" ? callOrder(open, settings).find((tk) => tierOf(tk) === "quick_service") : undefined;
+      const mineCount = (counts as Record<string, number>)[a.user.id] ?? 0;
+      if (quick) {
+        const team = await branchTeam(branchId, "service");
+        const turnOf = team
+          .filter((m) => m.id !== a.user.id && m.presence.status === "available" && ((counts as Record<string, number>)[m.id] ?? 0) < mineCount)
+          .map((m) => ({ id: m.id, name: m.name, count: (counts as Record<string, number>)[m.id] ?? 0 }));
+        if (outOfTurn?.ticketId === quick.id) {
+          const { data } = await admin
+            .from("self_audit_queue_tickets")
+            .update({ out_of_turn_by_name: meName(a), out_of_turn_for: turnOf.map(({ id, name }) => ({ id, name })), out_of_turn_note: String(outOfTurn.note ?? "").trim().slice(0, 300) || null, out_of_turn_at: new Date().toISOString() })
+            .eq("id", quick.id)
+            .eq("status", "waiting")
+            .select("id");
+          if (data?.length && (await claim(a, quick.id))) return { ticketId: quick.id };
+          continue;
+        }
+        if (turnOf.length) return { held: { ticketId: quick.id, ticketNumber: quick.ticket_number, customer: quick.customer_name, mine: mineCount, turnOf } };
+      }
+      return { error: "No customer for you right now. · لا يوجد عميل متاح لك الآن." };
+    }
     if (await claim(a, next.id)) return { ticketId: next.id };
   }
   return { error: "The queue is busy - try again. · حاول مرة أخرى." };
