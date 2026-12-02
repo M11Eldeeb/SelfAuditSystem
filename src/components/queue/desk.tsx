@@ -143,13 +143,13 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
               <button
                 type="button"
                 onClick={() => run("next", () => callNextCustomer(branch.id, kind), "Customer called.")}
-                disabled={!!busy || board.waiting.length === 0 || (!manager && mine.length > 0)}
+                disabled={!!busy || board.waiting.length === 0 || mine.length > 0}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 py-4 text-base font-bold text-white shadow-[0_4px_14px_rgba(196,18,26,0.3)] disabled:opacity-40"
               >
                 {busy === "next" ? <Spinner /> : "📣"} Call next customer
               </button>
               <p className="text-xs text-neutral-500">
-                {!manager && mine.length > 0
+                {mine.length > 0
                   ? "One customer at a time: finish the customer with you first."
                   : kind === "service"
                   ? "Picks the right customer for you by the branch's queue settings."
@@ -211,7 +211,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                           )}
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
-                          <button type="button" onClick={() => run(tk.id, () => serveTicket(tk.id), "Customer called.")} disabled={!!busy || away} className={`${primary} px-2.5 py-1.5 text-xs`}>
+                          <button type="button" onClick={() => run(tk.id, () => serveTicket(tk.id), "Customer called.")} disabled={!!busy || away || mine.length > 0} title={mine.length > 0 ? "One customer at a time: finish the customer with you first." : undefined} className={`${primary} px-2.5 py-1.5 text-xs`}>
                             {busy === tk.id && <Spinner size={12} />} Serve now
                           </button>
                           {manager && (

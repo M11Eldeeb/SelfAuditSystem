@@ -138,8 +138,8 @@ export async function callNextCustomer(branchId: string, kind: Kind): Promise<{ 
   if (!canUseDesk(a, branchId, kind)) return { error: "You do not work in this queue." };
   const away = await notAvailable(a, branchId, kind);
   if (away) return { error: away };
-  // An advisor serves one customer at a time.
-  if (a.role !== "manager" && (await withAdvisor(a.user.id))) return { error: ONE_AT_A_TIME };
+  // Everyone at a desk (advisor or manager) serves one customer at a time.
+  if (await withAdvisor(a.user.id)) return { error: ONE_AT_A_TIME };
   const admin = createAdminClient();
   // Quick Service is shared between the advisors at the desk now: nobody waits for one who is off or on a break.
   const [settings, counts] = await Promise.all([branchSettings(branchId), kind === "service" ? quickShare(branchId) : Promise.resolve({})]);
@@ -167,7 +167,7 @@ export async function serveTicket(ticketId: string): Promise<{ error?: string }>
   if (a.role === "advisor") return { error: "Use Call next customer." };
   const away = await notAvailable(a, tk.branch_id, kindOf(tk));
   if (away) return { error: away };
-  if (a.role !== "manager" && (await withAdvisor(a.user.id))) return { error: ONE_AT_A_TIME };
+  if (await withAdvisor(a.user.id)) return { error: ONE_AT_A_TIME };
   return (await claim(a, ticketId)) ? {} : { error: "Someone else called this customer." };
 }
 
@@ -363,7 +363,17 @@ export async function transferToManager(ticketId: string): Promise<{ error?: str
   const m = (managers ?? []).filter((u) => u.id !== a.user.id).sort((x, y) => Number(y.queue_role === "manager") - Number(x.queue_role === "manager"))[0];
   if (!m) return { error: "No queue manager is set for this branch." };
   const name = m.full_name || m.email;
-  const r = await update(a, ticketId, ["called", "in_service"], { advisor_id: m.id, advisor_name: name, transferred_from_id: a.user.id, transferred_from_name: meName(a), transferred_at: new Date().toISOString(), transfer_note: null });
+  const from = { transferred_from_id: a.user.id, transferred_from_name: meName(a), transferred_at: new Date().toISOString(), transfer_note: null };
+  // The manager serves one customer at a time too: busy, the customer waits for the manager, first in line.
+  const busy = (await withAdvisor(m.id)) > 0;
+  const r = await update(
+    a,
+    ticketId,
+    ["called", "in_service"],
+    busy
+      ? { ...from, status: "waiting", advisor_id: null, advisor_name: null, served_at: null, preassigned_advisor_id: m.id, preassigned_advisor_name: name, preassign_urgent: true }
+      : { ...from, advisor_id: m.id, advisor_name: name },
+  );
   return r.error ? r : { name };
 }
 
