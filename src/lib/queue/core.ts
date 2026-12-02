@@ -50,6 +50,13 @@ export type QueueTicket = {
   appointment_unverified?: boolean | null;
   appointment_checked_at?: string | null;
   appointment_checked_by?: string | null;
+  /** The customer's open WIPs when they joined, and their advisor (who then serves them). */
+  open_wips?: { wip: string; advisor: string | null; advisor_id: string | null }[] | null;
+  /** Handed over by another advisor. */
+  transferred_from_id?: string | null;
+  transferred_from_name?: string | null;
+  transferred_at?: string | null;
+  transfer_note?: string | null;
 };
 
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };

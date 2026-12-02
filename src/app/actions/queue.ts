@@ -8,8 +8,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanSchedule, saudiNow, type Receiving } from "@/lib/queue/hours";
 import { branchReceiving, settingsKey, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
 import { forget, keepFor } from "@/lib/queue/short-cache";
-import { branchTeam, quickShare, type TeamMember } from "@/lib/queue/presence-server";
+import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
+import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 
@@ -129,12 +130,16 @@ async function claim(a: QueueAccess, ticketId: string): Promise<boolean> {
   return true;
 }
 
+const ONE_AT_A_TIME = "Finish the customer with you first (Complete, Transfer or Back to queue). · أنهِ خدمة العميل الحالي أولاً.";
+
 /** "Call next customer": the ranking of the branch settings; a ticket someone else took first is skipped. */
 export async function callNextCustomer(branchId: string, kind: Kind): Promise<{ ticketId?: string; error?: string }> {
   const a = await access();
   if (!canUseDesk(a, branchId, kind)) return { error: "You do not work in this queue." };
   const away = await notAvailable(a, branchId, kind);
   if (away) return { error: away };
+  // An advisor serves one customer at a time.
+  if (a.role !== "manager" && (await withAdvisor(a.user.id))) return { error: ONE_AT_A_TIME };
   const admin = createAdminClient();
   // Quick Service is shared between the advisors at the desk now: nobody waits for one who is off or on a break.
   const [settings, counts] = await Promise.all([branchSettings(branchId), kind === "service" ? quickShare(branchId) : Promise.resolve({})]);
@@ -162,6 +167,7 @@ export async function serveTicket(ticketId: string): Promise<{ error?: string }>
   if (a.role === "advisor") return { error: "Use Call next customer." };
   const away = await notAvailable(a, tk.branch_id, kindOf(tk));
   if (away) return { error: away };
+  if (a.role !== "manager" && (await withAdvisor(a.user.id))) return { error: ONE_AT_A_TIME };
   return (await claim(a, ticketId)) ? {} : { error: "Someone else called this customer." };
 }
 
@@ -309,6 +315,40 @@ export async function takeBack(ticketId: string): Promise<{ error?: string }> {
   return update(a, ticketId, ["called", "in_service"], { status: "waiting", pinned_at: new Date().toISOString(), advisor_id: null, advisor_name: null, served_at: null });
 }
 
+/** The customer's open WIPs at the branch now (the DMS report of today), for the advisor serving them. */
+export async function ticketOpenWips(ticketId: string): Promise<OpenWip[]> {
+  const tk = await ticketFor(await access(), ticketId);
+  if (!tk) return [];
+  return customerOpenWips(tk.branch_id, tk.mobile, { wips: [tk.wip_number, ...(tk.open_wips ?? []).map((w) => w.wip)] });
+}
+
+/**
+ * The advisor hands the customer to another advisor of the branch (with a note): at once when that advisor is free, else the
+ * customer waits for that advisor only, first in their line. The other advisor sees who handed it over.
+ */
+export async function transferToAdvisor(ticketId: string, toId: string, note: string): Promise<{ error?: string; name?: string; waiting?: boolean }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk || !["called", "in_service"].includes(tk.status)) return { error: "This customer is not with an advisor now." };
+  if (a.role !== "manager" && tk.advisor_id !== a.user.id) return { error: "Only the advisor serving this customer hands them over." };
+  if (toId === tk.advisor_id) return { error: "The customer is already with this advisor." };
+  const to = (await branchTeam(tk.branch_id, kindOf(tk))).find((m) => m.id === toId);
+  if (!to) return { error: "That advisor is not in this branch's queue." };
+  if (to.presence.status === "off" || to.presence.status === "none") return { error: `${to.name} is not at the branch now.` };
+  const now = new Date().toISOString();
+  const from = { transferred_from_id: a.user.id, transferred_from_name: meName(a), transferred_at: now, transfer_note: String(note ?? "").trim().slice(0, 300) || null };
+  const free = to.presence.status === "available" && !(await withAdvisor(to.id));
+  const values: TicketUpdate = free
+    ? { ...from, status: "called", advisor_id: to.id, advisor_name: to.name, served_at: now, preassigned_advisor_id: null, preassigned_advisor_name: null, preassign_urgent: false }
+    : { ...from, status: "waiting", advisor_id: null, advisor_name: null, served_at: null, preassigned_advisor_id: to.id, preassigned_advisor_name: to.name, preassign_urgent: true };
+  const { data, error } = await createAdminClient().from("self_audit_queue_tickets").update(values).eq("id", ticketId).in("status", ["called", "in_service"]).select("id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "This ticket has already moved on." };
+  if (free) void pushTurnAlert(ticketId); // the customer's phone: go to the new advisor
+  return { name: to.name, waiting: !free };
+}
+
 /** The customer is handed to the branch's queue manager (or else its service manager). */
 export async function transferToManager(ticketId: string): Promise<{ error?: string; name?: string }> {
   const a = await access();
@@ -323,7 +363,7 @@ export async function transferToManager(ticketId: string): Promise<{ error?: str
   const m = (managers ?? []).filter((u) => u.id !== a.user.id).sort((x, y) => Number(y.queue_role === "manager") - Number(x.queue_role === "manager"))[0];
   if (!m) return { error: "No queue manager is set for this branch." };
   const name = m.full_name || m.email;
-  const r = await update(a, ticketId, ["called", "in_service"], { advisor_id: m.id, advisor_name: name });
+  const r = await update(a, ticketId, ["called", "in_service"], { advisor_id: m.id, advisor_name: name, transferred_from_id: a.user.id, transferred_from_name: meName(a), transferred_at: new Date().toISOString(), transfer_note: null });
   return r.error ? r : { name };
 }
 

@@ -16,10 +16,14 @@ import {
   serveTicket,
   takeBack,
   ticketAppointment,
+  ticketOpenWips,
+  transferToAdvisor,
   transferToManager,
+  type DeskAdvisor,
   type DeskBoard,
   type TicketAppointment,
 } from "@/app/actions/queue";
+import type { OpenWip } from "@/lib/queue/open-wips";
 import { MODE_LABEL, callOrder, lateMinutes, minutesSince, serviceText, type QueueTicket } from "@/lib/queue/core";
 import { usePolling } from "./alerts";
 import { receivingText } from "@/lib/queue/hours";
@@ -47,6 +51,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const [completing, setCompleting] = useState<QueueTicket | null>(null);
   const [assigning, setAssigning] = useState<{ ticket: QueueTicket; advisorId: string } | null>(null);
+  const [handing, setHanding] = useState<QueueTicket | null>(null);
   const [, startTransition] = useTransition();
 
   const manager = board.me.role === "manager";
@@ -138,13 +143,15 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
               <button
                 type="button"
                 onClick={() => run("next", () => callNextCustomer(branch.id, kind), "Customer called.")}
-                disabled={!!busy || board.waiting.length === 0}
+                disabled={!!busy || board.waiting.length === 0 || (!manager && mine.length > 0)}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 py-4 text-base font-bold text-white shadow-[0_4px_14px_rgba(196,18,26,0.3)] disabled:opacity-40"
               >
                 {busy === "next" ? <Spinner /> : "📣"} Call next customer
               </button>
               <p className="text-xs text-neutral-500">
-                {kind === "service"
+                {!manager && mine.length > 0
+                  ? "One customer at a time: finish the customer with you first."
+                  : kind === "service"
                   ? "Picks the right customer for you by the branch's queue settings."
                   : "Calls the customer waiting longest (or one reserved for you)."}
               </p>
@@ -178,12 +185,19 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                             {lateMinutes(tk) && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 ring-1 ring-red-200">Late {lateMinutes(tk)} min</span>}
                             {tk.pinned_at && <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[11px] font-medium text-white">Moved to front</span>}
                             {tk.preassign_urgent && tk.preassigned_advisor_id && <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] text-white">Urgent</span>}
+                            {(tk.open_wips?.length ?? 0) > 0 && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-800">🔧 Open WIP</span>}
+                            {tk.transferred_from_name && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">🔀 From {tk.transferred_from_name}</span>}
                           </div>
                           <div className="mt-0.5 text-xs text-neutral-500">
                             {serviceText(tk, "en")} · ⏱ {minutesSince(tk.queue_entry_at, now)} min
                             {tk.wip_number && <span dir="ltr"> · WIP {tk.wip_number}</span>}
                           </div>
-                          {tk.preassigned_advisor_name && <div className="mt-0.5 text-xs font-medium text-brand">→ {tk.preassigned_advisor_name}</div>}
+                          {tk.preassigned_advisor_name && (
+                            <div className="mt-0.5 text-xs font-medium text-brand">
+                              → {tk.preassigned_advisor_name}
+                              {tk.open_wips?.some((w) => w.advisor_id === tk.preassigned_advisor_id) && <span className="font-normal text-neutral-500"> (advisor of the open WIP)</span>}
+                            </div>
+                          )}
                           <CustomerAdded tk={tk} compact />
                           {manager && board.canManage && tk.appointment_unverified && (
                             <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] font-semibold">
@@ -307,7 +321,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                 onComplete={() => setCompleting(tk)}
                 onNoShow={() => run(tk.id, () => markNoShow(tk.id), "Marked as no-show.")}
                 onHold={() => run(tk.id, () => holdTicket(tk.id), "On hold for 24 hours.")}
-                onTransfer={() => run(tk.id, () => transferToManager(tk.id), "Handed to the manager.")}
+                onTransfer={() => setHanding(tk)}
                 onCheck={(ok) => run(tk.id, () => checkAppointment(tk.id, ok), ok ? "Appointment verified." : "Now a walk-in.")}
                 onRecall={() => run(tk.id, () => returnToQueue(tk.id), "Back in the queue.")}
               />
@@ -348,6 +362,32 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
             const id = completing.id;
             setCompleting(null);
             await run(id, () => completeTicket(id, wip), "Completed.");
+          }}
+        />
+      )}
+
+      {handing && (
+        <TransferDialog
+          tk={handing}
+          team={board.advisors.filter((m) => m.id !== board.me.id && m.id !== handing.advisor_id)}
+          busy={!!busy}
+          onCancel={() => setHanding(null)}
+          onManager={() => {
+            const id = handing.id;
+            setHanding(null);
+            void run(id, () => transferToManager(id), "Handed to the manager.");
+          }}
+          onAdvisor={(toId, note) => {
+            const id = handing.id;
+            setHanding(null);
+            void run(
+              id,
+              async () => {
+                const r = await transferToAdvisor(id, toId, note);
+                return r.error ? r : { ...r, error: undefined };
+              },
+              "Handed over.",
+            );
           }}
         />
       )}
@@ -467,7 +507,17 @@ function Session({
           value={`${minutesSince(tk.queue_entry_at, now)} min ago${tk.wip_number ? ` · WIP ${tk.wip_number}` : ""}`}
         />
       </div>
+      {tk.transferred_from_name && tk.transferred_from_id !== tk.advisor_id && (
+        <div className="mb-5 rounded-xl bg-sky-50 p-3 text-sm text-sky-950 ring-1 ring-sky-200">
+          <p className="font-semibold">
+            🔀 Transferred to you by {tk.transferred_from_name}
+            {tk.transferred_at && <span className="font-normal text-sky-800"> at {apptTime(tk.transferred_at)}</span>}
+          </p>
+          {tk.transfer_note && <p className="mt-1">“{tk.transfer_note}”</p>}
+        </div>
+      )}
       {tk.appointment_id && <AppointmentCard key={tk.appointment_id} tk={tk} />}
+      {((tk.open_wips?.length ?? 0) > 0 || tk.wip_number) && <OpenWipsCard key={`w-${tk.id}`} tk={tk} />}
       <CustomerAdded tk={tk} />
       <label className="mb-5 block">
         <span className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-800">
@@ -502,7 +552,7 @@ function Session({
               ⏸️ Hold
             </button>
             <button type="button" onClick={onTransfer} disabled={off} className={ghost}>
-              🔀 To manager
+              🔀 Transfer
             </button>
           </>
         )}
@@ -511,6 +561,127 @@ function Session({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Hand the customer to another advisor of the branch (who is told by whom), or to the manager. */
+function TransferDialog({ tk, team, busy, onCancel, onManager, onAdvisor }: { tk: QueueTicket; team: DeskAdvisor[]; busy: boolean; onCancel: () => void; onManager: () => void; onAdvisor: (id: string, note: string) => void }) {
+  const [to, setTo] = useState("");
+  const [note, setNote] = useState("");
+  const here = team.filter((m) => m.presence.status === "available" || m.presence.status === "break");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={`Transfer ${tk.ticket_number}`}>
+      <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl">
+        <h2 className="text-lg font-semibold text-neutral-900">
+          Transfer {tk.ticket_number} · {tk.customer_name}
+        </h2>
+        {here.length === 0 ? (
+          <p className="rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">No other advisor is at the branch now.</p>
+        ) : (
+          <div className="grid gap-2">
+            {here.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setTo(m.id)}
+                className={`flex items-center justify-between rounded-xl border p-3 text-start ${to === m.id ? "border-brand bg-brand/5 ring-1 ring-brand" : "border-neutral-200 hover:border-brand"}`}
+              >
+                <span className="font-semibold text-neutral-900">{m.name}</span>
+                <span className="text-xs text-neutral-500">{m.presence.status === "break" ? "On break - waits for them" : "Available"}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <label className="block">
+          <span className="mb-1 block text-sm font-semibold text-neutral-800">Note for the advisor (optional)</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Vehicle under warranty, needs a diagnosis" className="h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" />
+        </label>
+        <p className="text-xs text-neutral-500">The advisor gets the customer at once if free; otherwise the customer waits for that advisor, first in their line.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!to || busy} onClick={() => onAdvisor(to, note)} className={`${primary} flex-1`}>
+            Transfer
+          </button>
+          <button type="button" disabled={busy} onClick={onManager} className={ghost}>
+            To manager
+          </button>
+          <button type="button" onClick={onCancel} className={ghost}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const day = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null);
+
+/** The customer's open WIPs at the branch (today's DMS report), with their advisor: read once, when the customer is called. */
+function OpenWipsCard({ tk }: { tk: QueueTicket }) {
+  const [state, setState] = useState<{ list: OpenWip[]; failed?: boolean } | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    ticketOpenWips(tk.id).then(
+      (list) => live && setState({ list }),
+      () => live && setState({ list: [], failed: true })
+    );
+    return () => {
+      live = false;
+    };
+  }, [tk.id, again]);
+  if (state && !state.failed && state.list.length === 0) return null; // closed meanwhile
+  return (
+    <section className="mb-5 overflow-hidden rounded-xl ring-1 ring-violet-200">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 bg-violet-700 px-4 py-2.5 text-white">
+        <h3 className="text-sm font-bold">
+          Open WIP{(state?.list.length ?? 0) > 1 ? `s (${state!.list.length})` : ""}{" "}
+          <span className="font-normal" dir="rtl">
+            · أوامر عمل مفتوحة
+          </span>
+        </h3>
+      </div>
+      {!state ? (
+        <p className="px-4 py-3 text-sm text-neutral-500">Loading the open WIPs…</p>
+      ) : state.failed ? (
+        <p className="px-4 py-3 text-sm text-red-700">
+          Could not load the open WIPs.{" "}
+          <button type="button" onClick={() => setAgain((n) => n + 1)} className="font-semibold underline">
+            Try again
+          </button>
+        </p>
+      ) : (
+        <div className="divide-y divide-violet-100 bg-violet-50/40">
+          {state.list.map((w) => {
+            const rows: [string, string | null | undefined, boolean?][] = [
+              ["WIP", w.wip, true],
+              ["Service advisor", w.advisor],
+              ["Status", w.status],
+              ["Parts", w.partsStatus],
+              ["Received", day(w.received)],
+              ["Due out", day(w.dueOut)],
+              ["Type", w.saleType],
+              ["Vehicle", w.model],
+              ["Plate", w.registration, true],
+              ["VIN", w.vin, true],
+              ["Mileage", w.mileage ? `${w.mileage.toLocaleString("en-US")} km` : null],
+              ["Notes", w.notes.join(" · ") || null],
+            ];
+            return (
+              <dl key={w.wip} className="grid gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-2">
+                {rows
+                  .filter(([, v]) => v)
+                  .map(([l, v, ltr]) => (
+                    <div key={l} className={l === "Notes" ? "sm:col-span-2" : ""}>
+                      <dt className="text-xs text-neutral-500">{l}</dt>
+                      <dd className="font-semibold break-words text-neutral-900">{ltr ? <bdi dir="ltr">{v}</bdi> : v}</dd>
+                    </div>
+                  ))}
+              </dl>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 

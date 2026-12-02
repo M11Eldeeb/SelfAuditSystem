@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { modelFromText, modelName } from "@/lib/qc/constants";
 import { branchReceiving } from "@/lib/queue/server";
 import { keepFor } from "@/lib/queue/short-cache";
+import { advisorOf, customerOpenWips, type JoinWip } from "@/lib/queue/open-wips";
+import { branchTeam } from "@/lib/queue/presence-server";
 import { canJoin, receivingText } from "@/lib/queue/hours";
 import { SPARE_PARTS_OPEN, normalizeMobile, saudiDate, startOfSaudiDay, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 
@@ -184,6 +186,26 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
   const open = await openTicketToday(branch.id, parts, mobile, appointment?.id ?? null);
   if (open) return { id: open.id, ticketNumber: open.ticket_number ?? "" };
 
+  // The customer's open WIPs at the branch: served by the advisor of the newest one, when that advisor is at the branch today
+  // (a manager may still assign someone else; an advisor who leaves gives the customer back to everyone).
+  let openWips: JoinWip[] | null = null;
+  let ownAdvisor: { id: string; name: string } | null = null;
+  if (!parts) {
+    try {
+      const [found, team] = await Promise.all([customerOpenWips(branch.id, mobile, { wips: [appointment?.wip, input.wipNumber] }), branchTeam(branch.id, "service")]);
+      if (found.length) {
+        openWips = found.slice(0, 5).map((w) => {
+          const m = advisorOf(w.advisor, team);
+          return { wip: w.wip, advisor: m?.name ?? w.advisor, advisor_id: m?.id ?? null };
+        });
+        const m = advisorOf(found[0].advisor, team);
+        if (m && (m.presence.status === "available" || m.presence.status === "break")) ownAdvisor = { id: m.id, name: m.name };
+      }
+    } catch {
+      // The customer joins without it.
+    }
+  }
+
   const { data, error } = await createAdminClient()
     .from("self_audit_queue_tickets")
     .insert({
@@ -199,6 +221,8 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
       appointment_id: appointment?.id ?? null,
       appointment_at: appointment?.at ?? (unverified ? new Date(`${saudiDate(new Date().toISOString())}T${manualTime}:00+03:00`).toISOString() : null),
       ...(unverified ? { appointment_unverified: true } : {}),
+      ...(openWips ? { open_wips: openWips } : {}),
+      ...(ownAdvisor ? { preassigned_advisor_id: ownAdvisor.id, preassigned_advisor_name: ownAdvisor.name } : {}),
       status: "waiting",
       ...(addedBy ? { added_by: addedBy.id, added_by_name: addedBy.name } : {}),
     })
