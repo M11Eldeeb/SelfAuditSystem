@@ -48,7 +48,7 @@ export function departmentsOf(link: RailLink): RailDept[] | "home" | "query" | "
   if (/\/dashboard$/.test(path)) return "dashboard";
   if (/\/query$/.test(path)) return "query";
   if (/\/complaints$/.test(path)) return "complaints";
-  if (/\/(msi|open-wips|courtesy-cars|card-reader)$/.test(path) || path === "/queue") return ["service"];
+  if (/\/(msi|open-wips|courtesy-cars|card-reader|workshop-kpi)$/.test(path) || path === "/queue") return ["service"];
   if (/\/(audits|warranty-room|technician-claims|rejected-claims|reconciliation|sub-dealer)$/.test(path) || path === "/audit") return ["warranty"];
   if (/\/documents$/.test(path)) return ["warranty", "technical"];
   if (/\/(technical-inquiries|verification-codes)$/.test(path)) return ["technical"];

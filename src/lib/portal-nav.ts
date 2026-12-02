@@ -119,6 +119,7 @@ async function serviceMenu(base: string): Promise<{ kpis: RailKpi[]; queue: NavL
     { href: `${base}/msi`, label: "Major Service Indicators", dept: "service" },
     { href: `${base}/open-wips`, label: "Open WIPs", dept: "service" },
     { href: `${base}/courtesy-cars?view=dashboard`, label: "Courtesy Cars", dept: "service" },
+    ...(base === "/advisor" ? [] : [{ href: `${base}/workshop-kpi`, label: "Workshop KPI", dept: "service" as const }]),
   ];
   let queue: NavLink[] = [];
   const q = await getQueueAccess();
