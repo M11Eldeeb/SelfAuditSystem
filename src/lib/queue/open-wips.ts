@@ -21,11 +21,6 @@ export type OpenWip = {
   vin: string | null;
   mileage: number | null;
   notes: string[];
-  /**
-   * A warranty WIP to look at: the customer has an appointment or the WIP is older than 6 days, and the customer has no
-   * courtesy car. The reasons, for the advisor.
-   */
-  attention?: string[];
 };
 /** What a ticket keeps from the moment the customer joined. */
 export type JoinWip = { wip: string; advisor: string | null; advisor_id: string | null };
@@ -80,39 +75,6 @@ export async function customerOpenWips(branchId: string, mobileRaw: string, extr
     mileage: w.mileage == null ? null : Number(w.mileage),
     notes: [w.note1, w.note2, w.note3, w.note4].filter((n): n is string => !!n && !!n.trim()),
   }));
-}
-
-/** Days since a WIP was received (Saudi calendar days). */
-export function wipAgeDays(received: string | null, now = new Date()): number | null {
-  if (!received) return null;
-  const start = Date.parse(`${received.slice(0, 10)}T00:00:00+03:00`);
-  if (Number.isNaN(start)) return null;
-  const today = Date.parse(`${new Date(now.getTime() + 3 * 3600_000).toISOString().slice(0, 10)}T00:00:00+03:00`);
-  return Math.floor((today - start) / DAY_MS);
-}
-
-/**
- * Marks the warranty WIPs to look at: the customer has an appointment, or the WIP is older than 6 days - both only when the
- * customer has no courtesy car with them now (an open agreement for their mobile, one of these WIPs or vehicles).
- */
-export async function markWarrantyWips(branchId: string, mobileRaw: string, hasAppointment: boolean, list: OpenWip[]): Promise<OpenWip[]> {
-  const warranty = list.filter((w) => /warranty/i.test(w.saleType ?? ""));
-  if (!warranty.length) return list;
-  const mobile = normalizeMobile(mobileRaw);
-  const or = [
-    mobile ? `phone.in.("0${mobile.slice(4)}","${mobile}")` : "",
-    `wip_no.in.(${list.map((w) => `"${w.wip}"`).join(",")})`,
-    list.some((w) => w.vin) ? `customer_vin.in.(${list.filter((w) => w.vin).map((w) => `"${w.vin}"`).join(",")})` : "",
-  ].filter(Boolean).join(",");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: loans } = await (createAdminClient() as any).from("self_audit_courtesy_agreements").select("id").eq("branch_id", branchId).eq("status", "open").or(or).limit(1);
-  if ((loans ?? []).length) return list; // the customer has a courtesy car
-  return list.map((w) => {
-    if (!warranty.includes(w)) return w;
-    const age = wipAgeDays(w.received);
-    const why = [hasAppointment ? "Customer has an appointment" : "", age != null && age > 6 ? `Open ${age} days` : ""].filter(Boolean);
-    return why.length ? { ...w, attention: why } : w;
-  });
 }
 
 /** The branch advisor a DMS advisor name ("Ammar Tawfik") is, when there is exactly one. */

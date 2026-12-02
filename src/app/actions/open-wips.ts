@@ -48,6 +48,8 @@ export type OpenWip = {
   vor: VorLine[];
   /** A Heraa WIP that is a warranty job card done for the sub-dealer (listed in the sub-dealer's Google Sheet). */
   subDealer: boolean;
+  /** The customer's appointment on this WIP (the queue appointments sheet): its date, when there is one. */
+  appointment: string | null;
 };
 export type WipComment = { id: string; body: string; by: string | null; byId: string | null; at: string };
 export type OpenWipsData = {
@@ -147,9 +149,23 @@ export async function getOpenWips(): Promise<OpenWipsData> {
   const vins = [...new Set(wipRows.map((w) => w.vin).filter((v): v is string => !!v && v.length >= 10))];
   const complaintsByVin = new Map<string, OpenWip["complaints"]>();
   const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 300) }, (_, i) => list.slice(i * 300, i * 300 + 300));
+  const apptByWip = new Map<string, string>();
+  const wipNos = [...new Set(wipRows.map((w) => String(w.wip_no ?? "").replace(/^0+/, "")).filter(Boolean))];
   const [commentChunks, complaintChunks] = await Promise.all([
     Promise.all(chunks(keys).map((k) => admin.from("self_audit_open_wip_comments").select("id, key, body, author_id, author_name, created_at").in("key", k).order("created_at"))),
     Promise.all(chunks(vins).map((v) => admin.from("self_audit_complaints").select("vin, complaint_no, created_on, source, category, subcategory, validity, status, service_advisor, branch_label").in("vin", v))),
+    // Appointments on these WIPs (latest first), by branch + WIP number.
+    Promise.all(
+      chunks(wipNos).map(async (n) => {
+        let q = admin.from("self_audit_queue_appointments").select("branch_id, wip_no, appt_date").in("wip_no", n).order("appt_date", { ascending: false });
+        if (own) q = q.eq("branch_id", own);
+        const { data } = await q;
+        for (const a of data ?? []) {
+          const k = `${a.branch_id}|${String(a.wip_no ?? "").replace(/^0+/, "")}`;
+          if (!apptByWip.has(k)) apptByWip.set(k, a.appt_date);
+        }
+      }),
+    ),
   ]);
   for (const { data } of commentChunks)
     for (const c of data ?? []) comments.set(c.key, [...(comments.get(c.key) ?? []), { id: c.id, body: c.body, by: c.author_name, byId: c.author_id, at: c.created_at }]);
@@ -210,6 +226,7 @@ export async function getOpenWips(): Promise<OpenWipsData> {
         courtesy: courtesyFor(w.wip_no, w.branch_id),
         complaints: complaintsFor(w.vin, w.received),
         vor: vorFor(w.wip_no, w.branch_id, w.received),
+        appointment: apptByWip.get(`${w.branch_id}|${String(w.wip_no ?? "").replace(/^0+/, "")}`) ?? null,
         subDealer: subDealerWips.match(wipWorkOrder(JIAD_DEALER_CODE_SUFFIX_MAP[w.dealer_code], w.wip_no), w.vin),
       };
     }),

@@ -40,6 +40,18 @@ const ageOf = (w: OpenWip, today: string) =>
         Math.round((Date.parse(today) - Date.parse(w.received)) / 86_400_000),
       )
     : null;
+/**
+ * A warranty WIP to follow up: the customer has an appointment on it, or it is open more than 6 days - in both cases only
+ * when the customer has no courtesy car on it. The reasons; empty when it is not one.
+ */
+const attentionOf = (w: OpenWip, today: string): string[] => {
+  if (!/warranty/i.test(w.saleType) || w.courtesy?.open) return [];
+  const age = ageOf(w, today);
+  return [
+    w.appointment ? `Appointment ${fmtDate(w.appointment)}` : "",
+    age != null && age > 6 ? `Open ${age} days` : "",
+  ].filter(Boolean);
+};
 const bucketOf = (age: number | null) =>
   age == null
     ? null
@@ -360,6 +372,7 @@ type Filters = {
   courtesy: string;
   complaint: string;
   vor: string;
+  warranty: string;
   q: string;
 };
 const NO_FILTERS: Filters = {
@@ -372,6 +385,7 @@ const NO_FILTERS: Filters = {
   courtesy: "all",
   complaint: "all",
   vor: "all",
+  warranty: "all",
   q: "",
 };
 
@@ -419,6 +433,7 @@ export function OpenWipsView() {
         (f.complaint === "all" ||
           (f.complaint === "yes") === w.complaints.length > 0) &&
         (f.vor === "all" || (f.vor === "yes") === w.vor.length > 0) &&
+        (f.warranty === "all" || attentionOf(w, today).length > 0) &&
         (f.age === "all" ||
           AGES.find((a) => a.label === f.age)?.key ===
             bucketOf(ageOf(w, today))) &&
@@ -760,6 +775,15 @@ export function OpenWipsView() {
               <option value="all">VOR part: any</option>
               <option value="yes">With VOR part</option>
               <option value="no">No VOR part</option>
+            </select>
+            <select
+              value={f.warranty}
+              onChange={(e) => set({ warranty: e.target.value })}
+              className={sel}
+              aria-label="Warranty to follow up"
+            >
+              <option value="all">Warranty follow-up: any</option>
+              <option value="yes">Warranty to follow up</option>
             </select>
             <input
               value={f.q}
@@ -1105,14 +1129,28 @@ export function OpenWipsView() {
                 <tbody className="divide-y divide-neutral-100">
                   {list.slice(0, limit).map((w) => {
                     const age = ageOf(w, today);
+                    const attention = attentionOf(w, today);
                     return (
-                      <tr key={w.key} className="align-top">
+                      <tr
+                        key={w.key}
+                        className={`align-top ${attention.length ? "bg-amber-50 shadow-[inset_4px_0_0_#f59e0b]" : ""}`}
+                      >
                         <td className="px-2 py-2 whitespace-nowrap">
                           <CopyText
                             value={w.wip}
                             label="WIP number"
                             className="font-mono font-semibold text-[#1d1d1f]"
                           />
+                          {attention.length > 0 && (
+                            <div>
+                              <span
+                                title={`Warranty WIP: ${attention.join(" · ")} · no courtesy car`}
+                                className="inline-block rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-white"
+                              >
+                                Warranty · {attention.join(" · ")}
+                              </span>
+                            </div>
+                          )}
                           {w.subDealer && (
                             <div>
                               <span
