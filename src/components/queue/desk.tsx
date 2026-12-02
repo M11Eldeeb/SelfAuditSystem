@@ -751,8 +751,17 @@ function OpenWipsCard({ tk }: { tk: QueueTicket }) {
               ["Mileage", w.mileage ? `${w.mileage.toLocaleString("en-US")} km` : null],
               ["Notes", w.notes.join(" · ") || null],
             ];
+            const flag = (w.attention?.length ?? 0) > 0;
             return (
-              <dl key={w.wip} className="grid gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-2">
+              <dl key={w.wip} className={`grid gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-2 ${flag ? "border-l-4 border-amber-500 bg-amber-50" : ""}`}>
+                {flag && (
+                  <div className="rounded-lg bg-amber-500 px-3 py-2 text-white sm:col-span-2">
+                    <p className="font-bold">
+                      Warranty WIP · <span dir="rtl">أمر عمل ضمان</span>
+                    </p>
+                    <p className="text-xs">{w.attention!.join(" · ")} · no courtesy car</p>
+                  </div>
+                )}
                 {rows
                   .filter(([, v]) => v)
                   .map(([l, v, ltr]) => (

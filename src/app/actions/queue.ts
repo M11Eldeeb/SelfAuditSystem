@@ -10,7 +10,7 @@ import { branchReceiving, settingsKey, getQueueAccess, canUseBranch, branchSetti
 import { forget, keepFor } from "@/lib/queue/short-cache";
 import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
-import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
+import { customerOpenWips, markWarrantyWips, type OpenWip } from "@/lib/queue/open-wips";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 
@@ -386,7 +386,8 @@ export async function takeBack(ticketId: string): Promise<{ error?: string }> {
 export async function ticketOpenWips(ticketId: string): Promise<OpenWip[]> {
   const tk = await ticketFor(await access(), ticketId);
   if (!tk) return [];
-  return customerOpenWips(tk.branch_id, tk.mobile, { wips: [tk.wip_number, ...(tk.open_wips ?? []).map((w) => w.wip)] });
+  const list = await customerOpenWips(tk.branch_id, tk.mobile, { wips: [tk.wip_number, ...(tk.open_wips ?? []).map((w) => w.wip)] });
+  return markWarrantyWips(tk.branch_id, tk.mobile, !!tk.appointment_id, list);
 }
 
 /**
