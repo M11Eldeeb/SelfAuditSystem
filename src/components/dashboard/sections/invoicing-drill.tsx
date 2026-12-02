@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { getInvoicingDetails, getInvoicingExport, type InvoicingDetailRow, type InvoicingFilter } from "@/app/admin/dashboard/invoicing-actions";
 import { downloadXlsx, LINE_COLUMNS } from "./invoicing-export";
 import { Sar } from "@/components/dashboard/riyal";
+import { OnTop } from "@/components/ui/on-top";
 
 export type Drill = { title: string; filter: InvoicingFilter; total?: number };
 
@@ -47,7 +48,8 @@ export function InvoicingDrill({ month, drill, onClose, onFilter }: { month: str
   const pages = state ? Math.max(1, Math.ceil(state.total / state.pageSize)) : 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-label={drill.title}>
+    <OnTop>
+<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-label={drill.title}>
       <div className="flex max-h-full w-full max-w-7xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div>
@@ -139,5 +141,6 @@ export function InvoicingDrill({ month, drill, onClose, onFilter }: { month: str
         )}
       </div>
     </div>
+</OnTop>
   );
 }

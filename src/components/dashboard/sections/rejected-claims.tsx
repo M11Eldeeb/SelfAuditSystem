@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { RejectedEntry } from "@/lib/dashboard/rejected";
 import { C, LineChart } from "@/components/dashboard/charts";
 import { Card, Label, Metric, Panel, Pill, fmtInt } from "@/components/dashboard/ui";
+import { OnTop } from "@/components/ui/on-top";
 
 type Group = { key: string; count: number };
 
@@ -122,7 +123,8 @@ export function RejectedClaimsPanel({ rejected, from, to, diaryPath, showBranche
       </div>
 
       {pick && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onClick={() => setPick(null)} role="dialog" aria-modal="true" aria-label={pick.title}>
+        <OnTop>
+<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onClick={() => setPick(null)} role="dialog" aria-modal="true" aria-label={pick.title}>
           <div className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-4 py-3">
               <div>
@@ -153,6 +155,7 @@ export function RejectedClaimsPanel({ rejected, from, to, diaryPath, showBranche
             </ul>
           </div>
         </div>
+</OnTop>
       )}
     </Panel>
   );

@@ -5,6 +5,7 @@ import { sendDirectMail } from "@/app/actions/direct-mail";
 import type { PaymentRow } from "@/app/admin/dashboard/payment-actions";
 import { fmtNum } from "@/components/dashboard/ui";
 import { Glyph } from "@/components/ui/glyph";
+import { OnTop } from "@/components/ui/on-top";
 
 const TO_KEY = "payments-follow-up-to";
 const CC_KEY = "payments-follow-up-cc";
@@ -111,7 +112,8 @@ export function PaymentFollowUp({ rows, today, officerName }: { rows: PaymentRow
         <Glyph name="mail" /> Draft follow-up email
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-label="Pending payments follow-up" onClick={() => setOpen(false)}>
+        <OnTop>
+<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-label="Pending payments follow-up" onClick={() => setOpen(false)}>
           <div className="max-h-[92vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl bg-[var(--surface)] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-[17px] font-semibold text-neutral-900">Pending payments follow-up</h3>
@@ -147,6 +149,7 @@ export function PaymentFollowUp({ rows, today, officerName }: { rows: PaymentRow
             <p className="text-[12px] text-neutral-500">The addresses are remembered on this computer for next month.</p>
           </div>
         </div>
+</OnTop>
       )}
     </>
   );

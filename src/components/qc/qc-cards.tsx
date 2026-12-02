@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { QcAnalysis, QcCheckBrief } from "@/lib/qc/server";
 import { purposeLabel } from "@/lib/qc/constants";
+import { OnTop } from "@/components/ui/on-top";
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" });
@@ -191,7 +192,11 @@ export function QcCards({ a, recordsHref, showBranches }: { a: QcAnalysis; recor
           <Tile key={c.key} card={c} onOpen={() => setOpen(c.key)} />
         ))}
       </div>
-      {card && <Orders card={card} recordsHref={recordsHref} showBranch={showBranches} onClose={() => setOpen(null)} />}
+      {card && (
+        <OnTop>
+          <Orders card={card} recordsHref={recordsHref} showBranch={showBranches} onClose={() => setOpen(null)} />
+        </OnTop>
+      )}
     </>
   );
 }

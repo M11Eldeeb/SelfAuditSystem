@@ -5,6 +5,7 @@ import { loadReconciliation, saveReconciliation, type ReconciliationRow } from "
 import { C, StackedBar } from "@/components/dashboard/charts";
 import { settlementDate } from "@/lib/dashboard/recon-constants";
 import { Card, Label, Metric, Panel, Pill, fmtDate, fmtInt, fmtNum } from "@/components/dashboard/ui";
+import { OnTop } from "@/components/ui/on-top";
 
 type Filter = "pending" | "all" | "reinvoiced" | "overdue";
 
@@ -93,7 +94,8 @@ function HoverText({ text, className = "" }: { text: string | null; className?: 
 function NotesEditor({ row, onSave, onClose }: { row: ReconciliationRow; onSave: (notes: string) => void; onClose: () => void }) {
   const [text, setText] = useState(row.notes ?? "");
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+    <OnTop>
+<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
       <div className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div>
           <Label>Notes</Label>
@@ -124,6 +126,7 @@ function NotesEditor({ row, onSave, onClose }: { row: ReconciliationRow; onSave:
         </div>
       </div>
     </div>
+</OnTop>
   );
 }
 
