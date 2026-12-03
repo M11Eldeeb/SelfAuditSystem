@@ -13,6 +13,9 @@ import { modelOfVin } from "@/lib/queue/join";
 import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
+import { sendMail } from "@/lib/gmail";
+import { siteOrigin } from "@/lib/site-origin";
+import { receptionManagerEmails } from "@/lib/courtesy/fleet-server";
 
 type Kind = "service" | "parts";
 const DAY_MS = 24 * 3600_000;
@@ -101,7 +104,8 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   const noShows = all.filter((tk) => tk.status === "no_show").reverse().slice(0, 10);
   // In the lounge (since the last 24 hours, the car not handed over yet): the advisor's own; the manager every one.
   const lounge = all.filter((tk) => tk.status === "completed" && tk.lounge_at && (a.role === "manager" || tk.advisor_id === a.user.id)).sort((x, y) => (x.lounge_at ?? "").localeCompare(y.lounge_at ?? ""));
-  const held = all.filter((tk) => tk.status === "held").sort((x, y) => (y.held_at ?? "").localeCompare(x.held_at ?? ""));
+  // On hold: the manager sees every one; an advisor their own (to call them back).
+  const held = all.filter((tk) => tk.status === "held" && (a.role === "manager" || tk.advisor_id === a.user.id)).sort((x, y) => (y.held_at ?? "").localeCompare(x.held_at ?? ""));
   const served = done.filter((d) => d.status === "completed" && (d.service_mode === "spare_parts") === (kind === "parts") && Date.parse(d.closed_at ?? "") >= Date.parse(today)).length;
   const quick: Record<string, number> = {};
   if (kind === "service") for (const d of done) if (d.wip_service_type === "quick_service" && d.advisor_id) quick[d.advisor_id] = (quick[d.advisor_id] ?? 0) + 1;
@@ -289,9 +293,76 @@ export async function markNoShow(ticketId: string): Promise<{ error?: string }> 
   return update(await access(), ticketId, ["called", "in_service"], { status: "no_show" });
 }
 
-/** On hold for 24 hours: the customer (or the desk) can bring it back with priority. */
+/**
+ * On hold for 24 hours: the customer (or the desk) can bring it back with priority, and the advisor who held it can call
+ * them back any time. An advisor with more than 2 customers on hold: the branch's reception managers get an e-mail.
+ */
 export async function holdTicket(ticketId: string): Promise<{ error?: string }> {
-  return update(await access(), ticketId, ["called", "in_service"], { status: "held", held_at: new Date().toISOString() });
+  const a = await access();
+  const r = await update(a, ticketId, ["called", "in_service"], { status: "held", held_at: new Date().toISOString() });
+  if (!r.error) await mailIfManyHeld(a, ticketId).catch(() => undefined);
+  return r;
+}
+
+const MAX_HELD = 2;
+const NL = String.fromCharCode(10);
+
+async function mailIfManyHeld(a: QueueAccess, ticketId: string) {
+  const admin = createAdminClient();
+  const { data: tk } = await admin.from("self_audit_queue_tickets").select("branch_id, advisor_id, advisor_name").eq("id", ticketId).maybeSingle();
+  if (!tk?.advisor_id) return;
+  const { data: held } = await admin
+    .from("self_audit_queue_tickets")
+    .select("ticket_number, customer_name, held_at")
+    .eq("branch_id", tk.branch_id)
+    .eq("advisor_id", tk.advisor_id)
+    .eq("status", "held")
+    .gte("held_at", new Date(Date.now() - DAY_MS).toISOString())
+    .order("held_at");
+  const list = held ?? [];
+  if (list.length <= MAX_HELD) return;
+  const [to, { data: branch }] = await Promise.all([receptionManagerEmails(tk.branch_id), admin.from("self_audit_branches").select("name, queue_code").eq("id", tk.branch_id).maybeSingle()]);
+  if (!to.length) return;
+  const who = tk.advisor_name ?? meName(a);
+  const at = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }) : "");
+  await sendMail({
+    kind: "queue-many-held",
+    to,
+    subject: `Customer queue: ${who} has ${list.length} customers on hold${branch ? ` (${branch.name})` : ""}`,
+    text: [
+      `${who} has ${list.length} customers on hold now${branch ? ` at ${branch.name}` : ""} (more than ${MAX_HELD}):`,
+      "",
+      ...list.map((h) => `- ${h.ticket_number ?? ""} ${h.customer_name ?? ""} - on hold since ${at(h.held_at)}`),
+      "",
+      "Please follow up with the advisor.",
+      ...(branch?.queue_code ? ["", `${await siteOrigin()}/queue/${branch.queue_code}`] : []),
+      "",
+      "Warranty Department - Jiad Modern Motors",
+    ].join(NL),
+    dedupeKey: `queue-many-held:${tk.advisor_id}:${startOfSaudiDay()}:${list.length}`,
+  });
+}
+
+/** The advisor who held a customer calls them back (one customer at a time); a manager may call back anyone's. */
+export async function callBackHeld(ticketId: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk || tk.status !== "held") return { error: "This customer is not on hold." };
+  if (a.role !== "manager" && tk.advisor_id !== a.user.id) return { error: "Only the advisor who held this customer calls them back." };
+  const away = await notAvailable(a, tk.branch_id, kindOf(tk));
+  if (away) return { error: away };
+  if (await withAdvisor(a.user.id)) return { error: ONE_AT_A_TIME };
+  const { data, error } = await createAdminClient()
+    .from("self_audit_queue_tickets")
+    .update({ status: "called", advisor_id: a.user.id, advisor_name: meName(a), served_at: new Date().toISOString() })
+    .eq("id", ticketId)
+    .eq("status", "held")
+    .select("id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "This ticket has already moved on." };
+  void pushTurnAlert(ticketId);
+  return {};
 }
 
 export async function reactivateTicket(ticketId: string): Promise<{ error?: string }> {

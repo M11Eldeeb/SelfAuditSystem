@@ -9,6 +9,7 @@ import {
   getDeskBoard,
   holdTicket,
   leaveLounge,
+  callBackHeld,
   pinTicket,
   reactivateTicket,
   returnToQueue,
@@ -303,6 +304,42 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
             </div>
           )}
 
+          {!manager && board.held.length > 0 && (
+            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-amber-200">
+              <h2 className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-900">
+                <span>
+                  ⏸️ Your customers on hold <span className="font-normal text-neutral-500" dir="rtl">· عملاؤك المعلّقون</span>
+                </span>
+                <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{board.held.length}</span>
+              </h2>
+              <p className="mb-3 text-xs text-neutral-500">Call a customer back whenever you are ready (finish the customer with you first). More than 2 on hold: the reception manager is told.</p>
+              <ul className="space-y-2">
+                {board.held.map((tk) => (
+                  <li key={tk.id} className="flex items-center gap-3 rounded-xl bg-amber-50/60 p-3 ring-1 ring-amber-100">
+                    <div className="min-w-0 flex-1 text-sm">
+                      <div className="truncate font-semibold text-neutral-900">
+                        {tk.ticket_number} · {tk.customer_name}
+                      </div>
+                      <div className="text-xs text-neutral-500">
+                        {serviceText(tk, "en")}
+                        {tk.wip_number && <span dir="ltr"> · WIP {tk.wip_number}</span>} · on hold {clockSince(tk.held_at ?? null, now)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!!busy || away || mine.length > 0}
+                      title={mine.length > 0 ? "One customer at a time: finish the customer with you first." : undefined}
+                      onClick={() => run(tk.id, () => callBackHeld(tk.id), "Customer called back.")}
+                      className={`${primary} shrink-0 px-2.5 py-1.5 text-xs`}
+                    >
+                      {busy === tk.id && <Spinner size={12} />} Call back
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {manager && (
             <TeamPresence
               branchId={branch.id}
@@ -325,10 +362,16 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                       <li key={tk.id} className="flex items-center justify-between gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
                         <span className="truncate">
                           {tk.ticket_number} · {tk.customer_name}
+                          {tk.advisor_name && <span className="text-xs text-neutral-500"> · held by {tk.advisor_name}</span>}
                         </span>
-                        <button type="button" onClick={() => run(tk.id, () => reactivateTicket(tk.id), "Back in the queue with priority.")} disabled={!!busy} className="shrink-0 text-xs font-semibold text-brand hover:underline">
-                          Reactivate
-                        </button>
+                        <span className="flex shrink-0 gap-3">
+                          <button type="button" onClick={() => run(tk.id, () => callBackHeld(tk.id), "Customer called back.")} disabled={!!busy || mine.length > 0} className="text-xs font-semibold text-brand hover:underline disabled:opacity-50">
+                            Call back
+                          </button>
+                          <button type="button" onClick={() => run(tk.id, () => reactivateTicket(tk.id), "Back in the queue with priority.")} disabled={!!busy} className="text-xs font-semibold text-brand hover:underline">
+                            Reactivate
+                          </button>
+                        </span>
                       </li>
                     ))}
                   </ul>
