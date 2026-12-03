@@ -4,19 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { getDisplayView, type DisplayCall } from "@/app/actions/queue-public";
 import { receivingText, type Receiving } from "@/lib/queue/hours";
-import { playChime, speak, unlockAudio, unlockSpeech, usePolling, wait } from "./alerts";
+import { playChime, speak, spokenTicket, unlockAudio, unlockSpeech, usePolling, wait } from "./alerts";
 
 const FLASH_MS = 9000;
 const callKey = (c: DisplayCall) => `${c.id}:${c.served_at ?? ""}`;
-/** "A-012" -> "A 0 1 2", so the voice reads each character. */
-const spoken = (n: string | null) => String(n ?? "").replace(/[-_]/g, " ").split("").join(" ").replace(/\s+/g, " ").trim();
 
 async function announce(c: DisplayCall) {
   playChime();
   await wait(2200);
-  const n = spoken(c.ticket_number);
-  await speak(c.advisor_name ? `Ticket ${n}, please go to ${c.advisor_name}.` : `Ticket ${n}, please go to the service desk.`, "en-US");
-  await speak(c.advisor_name ? `التذكرة ${n}، الرجاء التوجه إلى ${c.advisor_name}.` : `التذكرة ${n}، الرجاء التوجه إلى مكتب الخدمة.`, "ar-SA");
+  const n = spokenTicket(c.ticket_number);
+  await speak(`Ticket number ${n}${c.advisor_name ? `, ${c.advisor_name}` : ""}.`, "en-US");
+  await speak(`التذكرة رقم ${n}${c.advisor_name ? `، ${c.advisor_name}` : ""}.`, "ar-SA");
 }
 
 /** The branch TV: the ticket being called (big), the latest calls and how many wait; each new call is chimed and spoken. */

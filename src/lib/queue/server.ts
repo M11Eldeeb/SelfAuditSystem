@@ -134,7 +134,7 @@ export async function pushTurnAlert(ticketId: string): Promise<void> {
     if (!tk || !subs?.length) return;
     const payload = JSON.stringify({
       title: "It's your turn! · حان دورك!",
-      body: `${tk.ticket_number ?? ""} - ${tk.advisor_name ? `${tk.advisor_name} is ready for you · بانتظارك` : "Please proceed now · يرجى التوجه الآن"}`,
+      body: `Ticket number ${tk.ticket_number ?? ""} · التذكرة رقم ${tk.ticket_number ?? ""}${tk.advisor_name ? ` - ${tk.advisor_name}` : ""}`,
       url: `/q/t/${ticketId}`,
       tag: `queue-${ticketId}`,
     });

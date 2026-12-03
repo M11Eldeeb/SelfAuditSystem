@@ -44,7 +44,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
     if (x.status === "called" && x.served_at && announced.current !== x.served_at) {
       announced.current = x.served_at;
       setAlerting(true);
-      void announceTurn(x.advisor_name);
+      void announceTurn(x.advisor_name, x.ticket_number);
       showTurnNotification(x.advisor_name, x.ticket_number ?? "", langRef.current);
     }
   }, []);
@@ -69,7 +69,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
     let n = 0;
     const rep = setInterval(() => {
       if (++n > MAX_REPEATS) return clearInterval(rep);
-      void announceTurn(tk.advisor_name);
+      void announceTurn(tk.advisor_name, tk.ticket_number);
     }, REPEAT_MS);
     const title = document.title;
     let flip = false;
@@ -82,7 +82,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
       clearInterval(flash);
       document.title = title;
     };
-  }, [alerting, calledNow, tk.advisor_name, lang]);
+  }, [alerting, calledNow, tk.advisor_name, tk.ticket_number, lang]);
 
   // A phone that already allowed alerts is linked to this ticket without asking.
   useEffect(() => {
@@ -200,8 +200,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
           <div className="animate-bounce text-6xl">🔔</div>
           <p className="text-sm uppercase tracking-widest text-white/80">{t("It's your turn", "حان دورك")}</p>
           <p className="text-6xl font-bold text-white">{tk.ticket_number}</p>
-          <p className="text-2xl font-semibold text-white">{t("Please proceed now", "يرجى التوجه الآن")}</p>
-          <p className="text-white/85">{advisorLine}</p>
+          {tk.advisor_name ? <p className="text-3xl font-semibold text-white">{tk.advisor_name}</p> : <p className="text-white/85">{advisorLine}</p>}
           <button type="button" onClick={ok} className="mt-6 w-full max-w-xs rounded-full bg-white py-4 text-lg font-bold text-brand shadow-lg">
             {t("OK, I'm on my way", "حسناً، أنا قادم")}
           </button>
@@ -263,8 +262,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
             )}
             {called && (
               <div className="text-center">
-                <p className="text-2xl font-bold text-brand">{t("Please proceed now", "يرجى التوجه الآن")}</p>
-                <p className="mt-1 text-neutral-700">{advisorLine}</p>
+                {tk.advisor_name ? <p className="text-2xl font-bold text-brand">{tk.advisor_name}</p> : <p className="mt-1 text-neutral-700">{advisorLine}</p>}
               </div>
             )}
             {inService && <p className="text-center text-lg font-semibold text-neutral-900">{t("You're being served", "جاري خدمتك الآن")}</p>}

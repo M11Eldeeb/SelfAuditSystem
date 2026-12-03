@@ -88,8 +88,11 @@ export function speak(text: string, lang: string): Promise<void> {
 
 export const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** On the customer's phone: chime, then "please proceed now" in English and Arabic. */
-export async function announceTurn(advisor: string | null) {
+/** "A-012" -> "A 0 1 2", so the voice reads each character. */
+export const spokenTicket = (n: string | null) => String(n ?? "").replace(/[-_]/g, " ").split("").join(" ").replace(/\s+/g, " ").trim();
+
+/** On the customer's phone: chime, then "Ticket number A 0 1 2, <advisor>" in English and Arabic. */
+export async function announceTurn(advisor: string | null, ticketNumber: string | null) {
   playChime();
   await wait(2200);
   try {
@@ -97,15 +100,16 @@ export async function announceTurn(advisor: string | null) {
   } catch {
     // ignore
   }
-  await speak(advisor ? `Please proceed now. ${advisor} is ready for you.` : "Please proceed now. We are ready for you.", "en-US");
-  await speak(advisor ? `الرجاء التوجه الآن. ${advisor} بانتظارك.` : "الرجاء التوجه الآن. نحن بانتظارك.", "ar-SA");
+  const n = spokenTicket(ticketNumber);
+  await speak(`Ticket number ${n}${advisor ? `, ${advisor}` : ""}.`, "en-US");
+  await speak(`التذكرة رقم ${n}${advisor ? `، ${advisor}` : ""}.`, "ar-SA");
 }
 
 export function showTurnNotification(advisor: string | null, ticketNumber: string, lang: Lang) {
   try {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     new Notification(lang === "ar" ? "حان دورك!" : "It's your turn!", {
-      body: lang === "ar" ? `الرجاء التوجه الآن${advisor ? ` — ${advisor} بانتظارك` : ""}. التذكرة ${ticketNumber}.` : `Please proceed now${advisor ? ` — ${advisor} is ready for you` : ""}. Ticket ${ticketNumber}.`,
+      body: lang === "ar" ? `التذكرة رقم ${ticketNumber}${advisor ? ` — ${advisor}` : ""}` : `Ticket number ${ticketNumber}${advisor ? ` — ${advisor}` : ""}`,
       icon: "/app-icon-192.png",
       tag: "queue-call",
       requireInteraction: true,
