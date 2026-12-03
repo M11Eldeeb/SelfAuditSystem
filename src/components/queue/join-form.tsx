@@ -24,6 +24,8 @@ const MODES: { value: ServiceMode; icon: QIconName }[] = [
 
 type Step = "mobile" | "name" | "service" | "review" | "edit";
 
+/** Appointment times the customer picks from (every 15 minutes, 7:00 to 22:45). */
+const APPT_SLOTS = Array.from({ length: 64 }, (_, i) => `${String(7 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
 const field = "h-14 w-full rounded-2xl bg-white px-4 text-lg text-neutral-900 outline-none ring-1 ring-black/10 focus:ring-2 focus:ring-brand";
 const primary = "flex w-full items-center justify-center gap-2 rounded-2xl bg-brand py-4 text-lg font-semibold text-white shadow-[0_8px_24px_-8px_rgba(196,18,26,0.55)] transition active:scale-[0.99] disabled:bg-neutral-300 disabled:shadow-none";
 // The step's buttons: a bar kept at the bottom of the screen (no scrolling to reach Continue / Join / Back).
@@ -362,10 +364,18 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
               </div>
             )}
             {mode === "appointment" && manual && (
-              <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+              <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
                 <label className="block">
                   <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("Appointment time today", "وقت الموعد اليوم")}</span>
-                  <input type="time" value={apptTime} onChange={(e) => setApptTime(e.target.value)} dir="ltr" className={field} />
+                  {/* A list, not a time box: on phones an empty time box shows nothing, so customers did not see what to enter. */}
+                  <select value={apptTime} onChange={(e) => setApptTime(e.target.value)} className={`${field} ${apptTime ? "" : "text-neutral-400"}`}>
+                    <option value="">{t("Choose the time", "اختر الوقت")}</option>
+                    {APPT_SLOTS.map((hm) => (
+                      <option key={hm} value={hm} className="text-neutral-900">
+                        {new Date(`2000-01-01T${hm}:00`).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", hour12: true })}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("WIP number (5 digits)", "رقم WIP (5 أرقام)")}</span>
