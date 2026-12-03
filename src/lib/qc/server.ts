@@ -411,7 +411,7 @@ const toDraft = (r: DraftRow): QcDraft => ({ id: r.id, kind: r.kind, checkId: r.
 /** New-QC drafts of the controller's branch (newest first). Empty until the drafts table exists. */
 export async function listQcDrafts(user: CurrentUser): Promise<QcDraft[]> {
   if (!user.branch_id) return [];
-  const { data, error } = await drafts().select("*").eq("branch_id", user.branch_id).eq("kind", "new").order("updated_at", { ascending: false }).limit(50);
+  const { data, error } = await drafts().select("*").eq("branch_id", user.branch_id).eq("kind", "new").order("updated_at", { ascending: false }).limit(300);
   return error ? [] : ((data ?? []) as unknown as DraftRow[]).map(toDraft);
 }
 

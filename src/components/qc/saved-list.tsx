@@ -6,7 +6,7 @@ import { useState } from "react";
 import { submitSavedQc } from "@/app/actions/qc";
 import { DeleteDraftButton } from "./delete-draft-button";
 
-export type SavedQc = { id: string; wip: string | null; when: string; result: "pass" | "fail" | "close" | ""; missing: string | null; qcNo: string | null };
+export type SavedQc = { id: string; wip: string | null; when: string; result: "pass" | "fail" | "close" | ""; missing: string | null; qcNo: string | null; model?: string | null; find?: string };
 
 const RESULT = {
   pass: { label: "Pass", tone: "bg-emerald-50 text-emerald-800" },
@@ -21,11 +21,16 @@ export function SavedQcList({ items }: { items: SavedQc[] }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(0);
+  const [search, setSearch] = useState("");
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? items.filter((i) => words.every((w) => (i.find ?? `${i.wip ?? ""} ${i.qcNo ?? ""}`.toLowerCase()).includes(w))) : items;
 
   const ready = items.filter((i) => !i.missing);
   const chosen = ready.filter((i) => picked.has(i.id));
   const busy = progress !== null;
-  const all = ready.length > 0 && chosen.length === ready.length;
+  // "Select all" picks the ready ones the search shows.
+  const readyShown = shown.filter((i) => !i.missing);
+  const all = readyShown.length > 0 && readyShown.every((i) => picked.has(i.id));
 
   function toggle(id: string) {
     setPicked((s) => {
@@ -69,16 +74,26 @@ export function SavedQcList({ items }: { items: SavedQc[] }) {
     <section className="space-y-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-amber-900">Saved - not submitted yet ({items.length})</h2>
-        {ready.length > 1 && (
+        {readyShown.length > 1 && (
           <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-amber-900">
-            <input type="checkbox" checked={all} disabled={busy} onChange={() => setPicked(all ? new Set() : new Set(ready.map((i) => i.id)))} className="h-5 w-5 accent-[#c4121a]" />
-            Select all ready ({ready.length})
+            <input type="checkbox" checked={all} disabled={busy} onChange={() => setPicked(all ? new Set() : new Set(readyShown.map((i) => i.id)))} className="h-5 w-5 accent-[#c4121a]" />
+            Select all ready ({readyShown.length})
           </label>
         )}
       </div>
+      {items.length > 3 && (
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search saved: WIP, QC no., VIN, model or technician"
+          className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand focus:outline-none"
+        />
+      )}
+      {words.length > 0 && <p className="text-xs text-amber-900">{shown.length} of {items.length} match</p>}
       {sent > 0 && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200">✓ {sent} submitted.</p>}
       <ul className="space-y-2">
-        {items.map((d) => (
+        {shown.map((d) => (
           <li key={d.id} className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-amber-200">
             <div className="flex items-center justify-between gap-3">
               <label className="flex min-w-0 flex-1 items-center gap-3">
@@ -94,6 +109,7 @@ export function SavedQcList({ items }: { items: SavedQc[] }) {
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-neutral-900">{d.wip ? `WIP ${d.wip}` : "No WIP yet"}</span>
                     {d.qcNo && <span className="text-xs text-neutral-500">{d.qcNo}</span>}
+                    {d.model && <span className="text-xs text-neutral-500">{d.model}</span>}
                     {d.result && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RESULT[d.result].tone}`}>{RESULT[d.result].label}</span>}
                   </span>
                   <span className="block text-xs text-neutral-500">

@@ -14,7 +14,8 @@ export default async function QcHome({ searchParams }: { searchParams: Promise<{
       <SavedQcList
         items={drafts.map((d) => {
           const data = d.data as NewQcDraftData & { reopened?: { qcNo?: string } };
-          return { id: d.id, wip: d.wip, when: when(d.updatedAt), result: data.result || "", missing: newDraftMissing(data), qcNo: data.reopened?.qcNo ?? null };
+          const find = [d.wip, data.wip, data.reopened?.qcNo, data.vin, data.model, data.teamLeader, ...(data.technicians ?? []).map((t) => t.name)].filter(Boolean).join(" ").toLowerCase();
+          return { id: d.id, wip: d.wip, when: when(d.updatedAt), result: data.result || "", missing: newDraftMissing(data), qcNo: data.reopened?.qcNo ?? null, model: data.model || null, find };
         })}
       />
       <QcListPage user={user} base="/qc" params={await searchParams} newHref="/qc/new" />
