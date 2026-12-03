@@ -32,6 +32,7 @@ const COLS = {
 } as const;
 
 export type ParsedAppointment = {
+  /** The branch's dealer code; empty in a one-branch sheet (the "Diary 7 Day Summary"), whose branch the uploader gives. */
   dealer: string;
   wip_no: string;
   appt_date: string; // YYYY-MM-DD
@@ -96,11 +97,61 @@ function timeOf(v: ExcelJS.CellValue): string | null {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/**
+ * The one-branch sheet a branch prints for itself ("Diary 7 Day Summary"): a header row (WIP, Reg no, Time Due In, Name,
+ * Make/model, Phone number, Code, Service text, ...), then per day a "Date due in: 03/12/2026" line, its rows and a
+ * "Total for ..." line. No branch and no VIN in it. "Time Due In" is hours.minutes (8.27 = 08:27); the phone is
+ * "Mobile: 05...".
+ */
+function parseDiary(ws: ExcelJS.Worksheet): ParsedAppointment[] {
+  const out: ParsedAppointment[] = [];
+  const col: Record<string, number> = {};
+  let date: string | null = null;
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    const values = row.values as ExcelJS.CellValue[];
+    if (!col.wip) {
+      const cells = values.map((v) => norm(text(v)));
+      if (!cells.includes("time due in")) return;
+      const find = (...names: string[]) => names.map((x) => cells.indexOf(x)).find((x) => x > 0) ?? 0;
+      Object.assign(col, { wip: find("wip"), time: find("time due in"), name: find("name"), phone: find("phone number", "phone"), code: find("code"), service: find("service text"), reg: find("reg no") });
+      return;
+    }
+    const first = values.map((v) => text(v).trim()).find(Boolean) ?? "";
+    const day = first.match(/^date due in:\s*(.+)$/i);
+    if (day) {
+      date = dateOf(day[1]);
+      return;
+    }
+    const wip = text(values[col.wip]).replace(/\D/g, "").replace(/^0+/, "");
+    if (!date || !wip || !/^\d+$/.test(text(values[col.wip]).trim())) return; // "Total for ..." and the other lines
+    const clean = (v: ExcelJS.CellValue, n: number) => text(v).replace(/\s+/g, " ").trim().slice(0, n) || null;
+    const code = clean(col.code ? values[col.code] : null, 40);
+    const reg = clean(col.reg ? values[col.reg] : null, 20);
+    const service = clean(col.service ? values[col.service] : null, 280);
+    out.push({
+      dealer: "",
+      wip_no: wip,
+      appt_date: date,
+      appt_time: timeOf(values[col.time]),
+      customer_name: clean(values[col.name], 120),
+      mobile: normalizeMobile(text(col.phone ? values[col.phone] : "").match(/(?:\+?966|0)?5\d{8}/)?.[0] ?? ""),
+      vin: null,
+      description: [service, reg ? `Plate ${reg}` : ""].filter(Boolean).join(" · ") || null,
+      service_reception: null,
+      status_text: null,
+      appointment_code: code && /[a-z0-9]/i.test(code) ? code : null,
+    });
+  });
+  return out;
+}
+
 export async function parseAppointmentsSheet(bytes: Buffer | ArrayBuffer): Promise<ParsedAppointment[]> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(bytes as ArrayBuffer);
   const out: ParsedAppointment[] = [];
   for (const ws of wb.worksheets) {
+    const diary = parseDiary(ws);
+    if (diary.length) return diary;
     let header = 0;
     const col: Partial<Record<keyof typeof COLS, number>> = {};
     ws.eachRow({ includeEmpty: false }, (row, n) => {
@@ -159,7 +210,13 @@ export async function keepAppointmentsFile(bytes: ArrayBuffer | Buffer, branchId
  * Saves the rows (one per branch + WIP + date; a later file updates the same appointment), of `onlyBranch` when given.
  * Returns rows saved.
  */
-export async function saveAppointments(rows: ParsedAppointment[], source: "mail" | "upload", onlyBranch: string | null = null): Promise<{ saved: number; skipped: number; error?: string }> {
+export async function saveAppointments(
+  rows: ParsedAppointment[],
+  source: "mail" | "upload",
+  onlyBranch: string | null = null,
+  /** The branch of a one-branch sheet's rows (they carry no dealer code). */
+  sheetBranch: string | null = null
+): Promise<{ saved: number; skipped: number; error?: string }> {
   const admin = createAdminClient();
   const { data: branches } = await admin.from("self_audit_branches").select("id, code");
   const idByCode = new Map((branches ?? []).map((b) => [b.code.toUpperCase(), b.id]));
@@ -168,7 +225,7 @@ export async function saveAppointments(rows: ParsedAppointment[], source: "mail"
   const full = [];
   let skipped = 0;
   for (const { dealer, ...r } of rows) {
-    const branch_id = idByCode.get(JIAD_DEALER_CODE_SUFFIX_MAP[dealer] ?? "");
+    const branch_id = dealer ? idByCode.get(JIAD_DEALER_CODE_SUFFIX_MAP[dealer] ?? "") : sheetBranch;
     const key = `${branch_id}|${r.wip_no}|${r.appt_date}`;
     if (!branch_id || (onlyBranch && branch_id !== onlyBranch) || seen.has(key)) {
       skipped++;

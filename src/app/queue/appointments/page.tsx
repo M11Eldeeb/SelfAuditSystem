@@ -57,7 +57,7 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canAdd && mine.length > 0 && <AddAppointment branches={mine.map((b) => ({ id: b.id, name: b.name }))} defaultBranchId={mine[0].id} defaultDate={today} />}
-          {canUpload && <AppointmentsImport mail={a.admin} branch={a.admin ? null : a.branchId} />}
+          {canUpload && <AppointmentsImport mail={a.admin} branch={a.admin ? null : a.branchId} branches={a.admin ? branches.map((b) => ({ id: b.id, name: b.name })) : []} />}
         </div>
       </div>
 

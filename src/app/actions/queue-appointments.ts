@@ -32,14 +32,26 @@ export async function uploadAppointments(formData: FormData): Promise<{ rows?: n
   } catch {
     return { error: "This file could not be read as an Excel sheet." };
   }
-  if (!rows.length) return { error: "No appointments found - expected the DMS Appointment Detail sheet (Wip No, Start Date, Time In, Telephone Number…)." };
-  const r = await saveAppointments(rows, "upload", onlyBranch);
+  if (!rows.length) return { error: "No appointments found - expected the DMS Appointment Detail sheet (Wip No, Start Date, Time In, Telephone Number…) or the branch's Diary 7 Day Summary." };
+  // A one-branch sheet (Diary 7 Day Summary) has no branch in it: the uploader's branch, or the one an officer chose.
+  const oneBranch = rows.every((r) => !r.dealer);
+  let sheetBranch: string | null = null;
+  if (oneBranch) {
+    sheetBranch = onlyBranch ?? (String(formData.get("branch") ?? "") || null);
+    if (!sheetBranch) return { error: "This sheet is of one branch and does not say which - choose the branch, then upload it again." };
+    if (!onlyBranch) {
+      const { data: b } = await createAdminClient().from("self_audit_branches").select("id").eq("id", sheetBranch).maybeSingle();
+      if (!b) return { error: "Branch not found." };
+    }
+  }
+  const scope = onlyBranch ?? sheetBranch;
+  const r = await saveAppointments(rows, "upload", onlyBranch, sheetBranch);
   if (r.error) return { error: r.error };
   if (!r.saved) return { error: onlyBranch ? "This file has no appointments of your branch." : "No appointment of a known branch in this file." };
-  const storage_path = await keepAppointmentsFile(bytes, onlyBranch);
+  const storage_path = await keepAppointmentsFile(bytes, scope);
   await createAdminClient()
     .from("self_audit_queue_appointment_imports")
-    .insert({ source: "upload", file_name: file.name.slice(0, 200), rows: r.saved, imported_by: a.user.id, imported_by_name: a.user.full_name || a.user.email, branch_id: onlyBranch, storage_path });
+    .insert({ source: "upload", file_name: file.name.slice(0, 200), rows: r.saved, imported_by: a.user.id, imported_by_name: a.user.full_name || a.user.email, branch_id: scope, storage_path });
   revalidatePath("/queue/appointments");
   return { rows: r.saved, skipped: r.skipped };
 }
