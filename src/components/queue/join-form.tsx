@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkExistingTicket, joinQueue, knownCustomerName, lookupAppointment, rejoinHeldTicket, type AppointmentInfo } from "@/app/actions/queue-public";
-import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, saudiDate, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, quickOnlyServices, saudiDate, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 import { PublicShell, Spinner } from "./public-shell";
 import { useQueueLang } from "./alerts";
 import { QIcon, type QIconName } from "./icons";
@@ -45,7 +45,7 @@ function toggleService(list: WipServiceType[], s: WipServiceType): WipServiceTyp
  * confirm - Join, or Edit to change the name / service or add a note (the advisor sees what was changed or added).
  * A new customer answers the name and the service, one per screen.
  */
-export function JoinForm({ branch, receiving }: { branch: { id: string; name: string; name_ar: string | null; status: "open" | "paused" | "closed" }; receiving: Receiving }) {
+export function JoinForm({ branch, receiving }: { branch: { id: string; name: string; name_ar: string | null; status: "open" | "paused" | "closed"; quickOnly?: boolean }; receiving: Receiving }) {
   const router = useRouter();
   const { lang, toggle, t, dir } = useQueueLang();
   const [step, setStep] = useState<Step>("mobile");
@@ -137,7 +137,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
     setSheet(a);
     setManual(false);
     if (a.name) setName((n) => n || a.name!);
-    setServices(a.services);
+    setServices(quickOnlyServices(a.services, !!branch.quickOnly));
     if (today) {
       setAppt(a);
       setMode("appointment");
@@ -180,7 +180,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
     if (m.status === "other_day") {
       setMode("walk_in");
       setSheet(m);
-      setServices(m.services);
+      setServices(quickOnlyServices(m.services, !!branch.quickOnly));
       setNotice(otherDayNotice(m));
     } else enterByHand();
   }
@@ -235,7 +235,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
   const serviceButtons = (
     <div className="flex flex-col gap-2.5">
       <span className="font-semibold text-neutral-700">{t("What do you need? (one or more)", "ما الخدمة المطلوبة؟ (واحدة أو أكثر)")}</span>
-      {WIPS.map((w) => {
+      {WIPS.filter((w) => !(branch.quickOnly && w.value === "general_repair")).map((w) => {
         const on = services.includes(w.value);
         return (
           <button key={w.value} type="button" onClick={() => setServices((l) => toggleService(l, w.value))} className={`${choice(on)} flex min-h-16 items-center gap-3 px-3 py-2.5 text-start text-base font-medium`}>

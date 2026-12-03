@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { queueBranches, requireQueueAccess } from "@/lib/queue/server";
-import { saudiDate } from "@/lib/queue/core";
+import { isQuickOnly, saudiDate } from "@/lib/queue/core";
 import { canUploadAppointments } from "@/lib/queue/appointments";
 import { AppointmentsImport } from "@/components/queue/appointments-import";
 import { AddAppointment, DeleteAppointment } from "@/components/queue/add-appointment";
@@ -56,7 +56,7 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
           <p className="text-sm text-neutral-500">From the DMS appointments sheet. A customer who joins as Appointment is matched by mobile, or by WIP number; another day or not found joins as a walk-in.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canAdd && mine.length > 0 && <AddAppointment branches={mine.map((b) => ({ id: b.id, name: b.name }))} defaultBranchId={mine[0].id} defaultDate={today} />}
+          {canAdd && mine.length > 0 && <AddAppointment branches={mine.map((b) => ({ id: b.id, name: b.name, quickOnly: isQuickOnly(b.queue_code) }))} defaultBranchId={mine[0].id} defaultDate={today} />}
           {canUpload && <AppointmentsImport mail={a.admin} branch={a.admin ? null : a.branchId} branches={a.admin ? branches.map((b) => ({ id: b.id, name: b.name })) : []} />}
         </div>
       </div>

@@ -6,7 +6,7 @@ import { keepFor } from "@/lib/queue/short-cache";
 import { advisorOf, customerOpenWips, type JoinWip } from "@/lib/queue/open-wips";
 import { branchTeam } from "@/lib/queue/presence-server";
 import { canJoin, receivingText } from "@/lib/queue/hours";
-import { SPARE_PARTS_OPEN, normalizeMobile, saudiDate, startOfSaudiDay, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { SPARE_PARTS_OPEN, isQuickOnly, normalizeMobile, quickOnlyServices, saudiDate, startOfSaudiDay, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 
 // Joining the queue: the customer's appointment and the new ticket. Used by the public pages (kiosk / QR) and by the
 // reception screen (with who added it).
@@ -151,7 +151,7 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
   if (!name || !mobile || !mode) return { error: "Enter your name, a Saudi mobile number (5X XXX XXXX) and the service. · أدخل الاسم ورقم الجوال والخدمة." };
   if (mode === "spare_parts" && !SPARE_PARTS_OPEN) return { error: "The spare parts queue is not available now - please ask at the reception. · طابور قطع الغيار غير متاح حالياً - يرجى سؤال الاستقبال." };
   const needsWip = mode === "appointment" || mode === "walk_in";
-  const services = needsWip ? WIPS.filter((w) => (input.services ?? []).includes(w)) : [];
+  const services = needsWip ? quickOnlyServices(WIPS.filter((w) => (input.services ?? []).includes(w)), isQuickOnly(branch.queue_code)) : [];
   if (needsWip && !services.length) return { error: "Choose what you need. · اختر الخدمة المطلوبة." };
   // The queue order uses one service: General Repair when it is there, else the one chosen.
   const wip: WipServiceType | null = services.includes("general_repair") ? "general_repair" : services[0] ?? null;

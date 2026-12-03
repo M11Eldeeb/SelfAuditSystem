@@ -68,6 +68,13 @@ export type QueueTicket = {
   lounge_left_by_name?: string | null;
 };
 
+/** Branches that do Quick Service only (no heavy repairs): no General Repair to choose; their customers are Quick Service. */
+export const QUICK_ONLY_CODES = ["JED-MADINAHRD"];
+export const isQuickOnly = (queueCode: string | null | undefined) => QUICK_ONLY_CODES.includes(String(queueCode ?? "").trim().toUpperCase());
+/** General Repair becomes Quick Service at a Quick Service branch. */
+export const quickOnlyServices = <T extends string>(services: T[], quickOnly: boolean): T[] =>
+  quickOnly ? [...new Set(services.map((s) => (s === "general_repair" ? ("quick_service" as T) : s)))] : services;
+
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };
 
 export const ALL_TIERS: Tier[] = ["inquiry", "appointment", "vehicle_delivery", "general_repair", "quick_service"];

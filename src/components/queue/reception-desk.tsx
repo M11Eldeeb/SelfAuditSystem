@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { addCustomer, cancelAdded, getReceptionBoard, type ReceptionBoard } from "@/app/actions/queue-reception";
 import { checkExistingTicket, knownCustomerName, lookupAppointment, rejoinHeldTicket, type AppointmentInfo } from "@/app/actions/queue-public";
-import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, minutesSince, serviceText, type QueueTicket, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
+import { MODE_LABEL, SPARE_PARTS_OPEN, WIP_LABEL, minutesSince, quickOnlyServices, serviceText, type QueueTicket, type ServiceMode, type WipServiceType } from "@/lib/queue/core";
 import { canJoin, receivingText } from "@/lib/queue/hours";
 import { usePolling, useQueueLang } from "./alerts";
 import { QIcon, type QIconName } from "./icons";
@@ -23,7 +23,7 @@ const field = "h-12 w-full rounded-xl border border-neutral-200 bg-white px-4 te
 type Existing = { type: "active" | "held"; id: string; ticketNumber: string };
 
 /** The reception screen: mobile, name and service on one page; the ticket number (and its QR code) to give the customer. */
-export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: string; open: boolean }; canAdd: boolean; initial: ReceptionBoard }) {
+export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: string; open: boolean; quickOnly?: boolean }; canAdd: boolean; initial: ReceptionBoard }) {
   const { lang, toggle, t, dir } = useQueueLang();
   const label = (p: [string, string]) => t(p[0], p[1]);
   const [board, setBoard] = useState(initial);
@@ -70,7 +70,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
   function fromSheet(info: AppointmentInfo, today: boolean) {
     setAppt({ today, info });
     if (info.name) setName((n) => n || info.name!);
-    setServices(info.services);
+    setServices(quickOnlyServices(info.services, !!branch.quickOnly));
     setMode(today ? "appointment" : "walk_in");
   }
 
@@ -294,7 +294,7 @@ export function ReceptionDesk({ branch, canAdd, initial }: { branch: { id: strin
                 <div>
                   <span className="mb-1 block text-sm font-semibold text-neutral-700">{t("Service (one or more)", "الخدمة (واحدة أو أكثر)")}</span>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    {WIPS.map((s) => (
+                    {WIPS.filter((s) => !(branch.quickOnly && s === "general_repair")).map((s) => (
                       <button key={s} type="button" aria-pressed={services.includes(s)} onClick={() => toggleService(s)} className={choice(services.includes(s))}>
                         {label(WIP_LABEL[s])}
                       </button>

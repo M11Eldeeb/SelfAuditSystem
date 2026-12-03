@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getQueueAccess } from "@/lib/queue/server";
-import { normalizeMobile, saudiDate } from "@/lib/queue/core";
+import { isQuickOnly, normalizeMobile, quickOnlyServices, saudiDate } from "@/lib/queue/core";
 import { canUploadAppointments, importLatestAppointmentsMail, keepAppointmentsFile, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult, verifyByAppointments } from "@/lib/queue/appointments";
 
 async function officer() {
@@ -94,7 +94,8 @@ export async function addManualAppointment(input: {
   if (!name) return { error: "Enter the customer's name." };
   const mobile = normalizeMobile(input.mobile);
   if (!mobile) return { error: "Enter a Saudi mobile: 9 digits starting with 5." };
-  const services = (["quick_service", "general_repair"] as const).filter((s) => input.services.includes(s));
+  const { data: br } = await createAdminClient().from("self_audit_branches").select("queue_code").eq("id", input.branchId).maybeSingle();
+  const services = quickOnlyServices((["quick_service", "general_repair"] as const).filter((s) => input.services.includes(s)), isQuickOnly(br?.queue_code));
   if (!services.length) return { error: "Choose Quick Service, Repair or both." };
   const vin = String(input.vin ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 17) || null;
   if (vin && vin.length !== 17) return { error: "The VIN has 17 characters (or leave it empty)." };

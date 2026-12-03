@@ -7,7 +7,7 @@ import { addManualAppointment, deleteManualAppointment } from "@/app/actions/que
 const input = "h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900 outline-none focus:border-brand";
 
 /** "Add appointment": for a service advisor or the queue manager, an appointment made by hand (not in the DMS sheet). */
-export function AddAppointment({ branches, defaultBranchId, defaultDate }: { branches: { id: string; name: string }[]; defaultBranchId: string; defaultDate: string }) {
+export function AddAppointment({ branches, defaultBranchId, defaultDate }: { branches: { id: string; name: string; quickOnly?: boolean }[]; defaultBranchId: string; defaultDate: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [branchId, setBranchId] = useState(defaultBranchId);
@@ -118,7 +118,9 @@ export function AddAppointment({ branches, defaultBranchId, defaultDate }: { bra
                 {[
                   ["quick_service", "Quick Service"],
                   ["general_repair", "Repair"],
-                ].map(([v, l]) => (
+                ]
+                  .filter(([v]) => !(v === "general_repair" && branches.find((b) => b.id === branchId)?.quickOnly))
+                  .map(([v, l]) => (
                   <button
                     key={v}
                     type="button"
