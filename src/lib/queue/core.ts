@@ -62,6 +62,10 @@ export type QueueTicket = {
   out_of_turn_for?: { id: string; name: string }[] | null;
   out_of_turn_note?: string | null;
   out_of_turn_at?: string | null;
+  /** Finished with the advisor, waiting in the lounge for the car - until the car is handed over (lounge_left_at). */
+  lounge_at?: string | null;
+  lounge_left_at?: string | null;
+  lounge_left_by_name?: string | null;
 };
 
 export type QueueSettings = { priority_order: Tier[]; fairness_enabled: boolean; fairness_override_minutes: number };

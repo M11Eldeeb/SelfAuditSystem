@@ -51,6 +51,7 @@ export interface Database {
           open_wips: { wip: string; advisor: string | null; advisor_id: string | null }[] | null;
           transferred_from_id: string | null; transferred_from_name: string | null; transferred_at: string | null; transfer_note: string | null;
           out_of_turn_by_name: string | null; out_of_turn_for: { id: string; name: string }[] | null; out_of_turn_note: string | null; out_of_turn_at: string | null;
+          lounge_at: string | null; lounge_left_at: string | null; lounge_left_by_name: string | null;
         };
         Insert: {
           id?: string; branch_id: string; ticket_number?: string | null; customer_name: string; mobile: string;
@@ -67,6 +68,7 @@ export interface Database {
           open_wips?: { wip: string; advisor: string | null; advisor_id: string | null }[] | null;
           transferred_from_id?: string | null; transferred_from_name?: string | null; transferred_at?: string | null; transfer_note?: string | null;
           out_of_turn_by_name?: string | null; out_of_turn_for?: { id: string; name: string }[] | null; out_of_turn_note?: string | null; out_of_turn_at?: string | null;
+          lounge_at?: string | null; lounge_left_at?: string | null; lounge_left_by_name?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["self_audit_queue_tickets"]["Insert"]>;
         Relationships: [];

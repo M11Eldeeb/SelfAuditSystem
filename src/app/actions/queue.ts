@@ -50,6 +50,8 @@ export type DeskBoard = {
   active: QueueTicket[];
   noShows: QueueTicket[];
   held: QueueTicket[];
+  /** Finished with the advisor and waiting in the lounge for the car: the advisor's own; the manager every one. */
+  lounge: QueueTicket[];
   advisors: DeskAdvisor[];
   settings: QueueSettings;
   servedToday: number;
@@ -70,7 +72,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   // Every desk asks every few seconds: one read for all its lists; today's counts are kept for some seconds.
   const [lists, done, settings, team, skipped] = await Promise.all([
     parts(admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId))
-      .or(`status.in.(waiting,called,in_service),and(status.eq.held,held_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}"),and(status.eq.no_show,queue_entry_at.gte."${today}")`)
+      .or(`status.in.(waiting,called,in_service),and(status.eq.held,held_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}"),and(status.eq.no_show,queue_entry_at.gte."${today}"),and(status.eq.completed,lounge_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}",lounge_left_at.is.null)`)
       .order("queue_entry_at", { ascending: true }),
     keepFor(`queue-done:${branchId}`, 10_000, async () => {
       const { data, error } = await admin.from("self_audit_queue_tickets").select("advisor_id, status, service_mode, wip_service_type, served_at, closed_at").eq("branch_id", branchId).gte("served_at", today);
@@ -97,6 +99,8 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   const all = (lists.data ?? []) as QueueTicket[];
   const rows = all.filter((tk) => tk.status === "waiting" || tk.status === "called" || tk.status === "in_service");
   const noShows = all.filter((tk) => tk.status === "no_show").reverse().slice(0, 10);
+  // In the lounge (since the last 24 hours, the car not handed over yet): the advisor's own; the manager every one.
+  const lounge = all.filter((tk) => tk.status === "completed" && tk.lounge_at && (a.role === "manager" || tk.advisor_id === a.user.id)).sort((x, y) => (x.lounge_at ?? "").localeCompare(y.lounge_at ?? ""));
   const held = all.filter((tk) => tk.status === "held").sort((x, y) => (y.held_at ?? "").localeCompare(x.held_at ?? ""));
   const served = done.filter((d) => d.status === "completed" && (d.service_mode === "spare_parts") === (kind === "parts") && Date.parse(d.closed_at ?? "") >= Date.parse(today)).length;
   const quick: Record<string, number> = {};
@@ -108,6 +112,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     active: a.role === "manager" ? active : active.filter((tk) => tk.advisor_id === a.user.id),
     noShows,
     held,
+    lounge,
     advisors: team.map((m) => ({ ...m, quickToday: quick[m.id] ?? 0 })),
     settings,
     servedToday: served,
@@ -253,10 +258,22 @@ async function update(a: QueueAccess, ticketId: string, from: TicketStatus[], va
   return data?.length ? {} : { error: "This ticket has already moved on." };
 }
 
-export async function completeTicket(ticketId: string, wipNumber: string): Promise<{ error?: string }> {
+export async function completeTicket(ticketId: string, wipNumber: string, lounge = false): Promise<{ error?: string }> {
   const a = await access();
   const wip = String(wipNumber ?? "").trim().slice(0, 30);
-  return update(a, ticketId, ["called", "in_service"], { status: "completed", closed_at: new Date().toISOString(), ...(wip ? { wip_number: wip } : {}) });
+  const now = new Date().toISOString();
+  return update(a, ticketId, ["called", "in_service"], { status: "completed", closed_at: now, ...(lounge ? { lounge_at: now } : {}), ...(wip ? { wip_number: wip } : {}) });
+}
+
+/** The lounge customer's car is handed over (or they left): off the lounge list. Their advisor or a manager. */
+export async function leaveLounge(ticketId: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk || tk.status !== "completed" || !tk.lounge_at || tk.lounge_left_at) return { error: "This customer is not in the lounge." };
+  if (a.role !== "manager" && tk.advisor_id !== a.user.id) return { error: "Only the customer's advisor or the manager does this." };
+  const { error } = await createAdminClient().from("self_audit_queue_tickets").update({ lounge_left_at: new Date().toISOString(), lounge_left_by_name: meName(a) }).eq("id", ticketId).is("lounge_left_at", null);
+  return error ? { error: error.message } : {};
 }
 
 export async function saveTicketNotes(ticketId: string, notes: string): Promise<{ error?: string }> {

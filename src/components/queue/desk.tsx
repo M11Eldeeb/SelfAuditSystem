@@ -8,7 +8,7 @@ import {
   completeTicket,
   getDeskBoard,
   holdTicket,
-  markNoShow,
+  leaveLounge,
   pinTicket,
   reactivateTicket,
   returnToQueue,
@@ -51,7 +51,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [completing, setCompleting] = useState<QueueTicket | null>(null);
+  const [completing, setCompleting] = useState<{ tk: QueueTicket; lounge: boolean } | null>(null);
   const [assigning, setAssigning] = useState<{ ticket: QueueTicket; advisorId: string } | null>(null);
   const [handing, setHanding] = useState<QueueTicket | null>(null);
   const [heldQuick, setHeldQuick] = useState<HeldQuick | null>(null);
@@ -262,6 +262,47 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
             </div>
           )}
 
+          {board.lounge.length > 0 && (
+            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-teal-200">
+              <h2 className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-900">
+                <span>
+                  🛋️ In the lounge <span className="font-normal text-neutral-500" dir="rtl">· في صالة الانتظار</span>
+                </span>
+                <span className="rounded-md bg-teal-50 px-2 py-0.5 text-xs text-teal-800">{board.lounge.length}</span>
+              </h2>
+              <p className="mb-3 text-xs text-neutral-500">Waiting for the car - follow up with the workshop. Press Car handed over when they leave.</p>
+              <ul className="space-y-2">
+                {board.lounge.map((tk) => {
+                  const mins = minutesSince(tk.lounge_at ?? null, now);
+                  const tone = mins >= 120 ? "bg-red-50 ring-red-200" : mins >= 60 ? "bg-amber-50 ring-amber-200" : "bg-neutral-50 ring-neutral-200";
+                  return (
+                    <li key={tk.id} className={`flex items-center gap-3 rounded-xl p-3 ring-1 ${tone}`}>
+                      <div className="w-16 shrink-0 text-center">
+                        <div className={`text-lg font-bold tabular-nums ${mins >= 120 ? "text-red-700" : mins >= 60 ? "text-amber-800" : "text-neutral-900"}`}>{clockSince(tk.lounge_at ?? null, now)}</div>
+                        <div className="text-[10px] uppercase text-neutral-400">waiting</div>
+                      </div>
+                      <div className="min-w-0 flex-1 text-sm">
+                        <div className="truncate font-semibold text-neutral-900">
+                          {tk.ticket_number} · {tk.customer_name}
+                        </div>
+                        <div className="text-xs text-neutral-500">
+                          {serviceText(tk, "en")}
+                          {tk.wip_number && <span dir="ltr"> · WIP {tk.wip_number}</span>}
+                          {manager && tk.advisor_name && ` · ${tk.advisor_name}`} · since {apptTime(tk.lounge_at!)}
+                        </div>
+                      </div>
+                      {(manager ? board.canManage : true) && (
+                        <button type="button" disabled={!!busy} onClick={() => run(tk.id, () => leaveLounge(tk.id), "Off the lounge list.")} className="shrink-0 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-brand disabled:opacity-50">
+                          ✓ Car handed over
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
           {manager && (
             <TeamPresence
               branchId={branch.id}
@@ -328,8 +369,8 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                 tk={tk}
                 now={now}
                 busy={busy}
-                onComplete={() => setCompleting(tk)}
-                onNoShow={() => run(tk.id, () => markNoShow(tk.id), "Marked as no-show.")}
+                onComplete={() => setCompleting({ tk, lounge: false })}
+                onLounge={() => setCompleting({ tk, lounge: true })}
                 onHold={() => run(tk.id, () => holdTicket(tk.id), "On hold for 24 hours.")}
                 onTransfer={() => setHanding(tk)}
                 onCheck={(ok) => run(tk.id, () => checkAppointment(tk.id, ok), ok ? "Appointment verified." : "Now a walk-in.")}
@@ -365,13 +406,14 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
 
       {completing && (
         <CompleteDialog
-          tk={completing}
+          tk={completing.tk}
           parts={kind === "parts"}
+          lounge={completing.lounge}
           onCancel={() => setCompleting(null)}
           onDone={async (wip) => {
-            const id = completing.id;
+            const { tk: { id }, lounge } = completing;
             setCompleting(null);
-            await run(id, () => completeTicket(id, wip), "Completed.");
+            await run(id, () => completeTicket(id, wip, lounge), lounge ? "In the lounge - you can serve the next customer." : "Completed.");
           }}
         />
       )}
@@ -462,7 +504,7 @@ function Session({
   now,
   busy,
   onComplete,
-  onNoShow,
+  onLounge,
   onHold,
   onTransfer,
   onRecall,
@@ -472,7 +514,7 @@ function Session({
   now: number;
   busy: string | null;
   onComplete: () => void;
-  onNoShow: () => void;
+  onLounge: () => void;
   onHold: () => void;
   onTransfer: () => void;
   onRecall: () => void;
@@ -566,11 +608,11 @@ function Session({
         <button type="button" onClick={onComplete} disabled={off} className={`${primary} flex-1 py-3 text-base`}>
           Complete
         </button>
-        <button type="button" onClick={onNoShow} disabled={off} className={ghost}>
-          🚫 No show
-        </button>
         {tk.service_mode !== "spare_parts" && (
           <>
+            <button type="button" onClick={onLounge} disabled={off} className={ghost} title="Done with you - the customer waits in the lounge for the car. Their waiting time shows on your desk.">
+              🛋️ Waiting in lounge
+            </button>
             <button type="button" onClick={onHold} disabled={off} className={ghost}>
               ⏸️ Hold
             </button>
@@ -892,12 +934,13 @@ function Info({ label, value, ltr, href }: { label: string; value: string; ltr?:
   );
 }
 
-function CompleteDialog({ tk, parts, onCancel, onDone }: { tk: QueueTicket; parts: boolean; onCancel: () => void; onDone: (wip: string) => void }) {
+function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: QueueTicket; parts: boolean; lounge?: boolean; onCancel: () => void; onDone: (wip: string) => void }) {
   const [wip, setWip] = useState(tk.wip_number ?? "");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-        <h2 className="text-lg font-semibold text-neutral-900">Complete {tk.ticket_number}</h2>
+        <h2 className="text-lg font-semibold text-neutral-900">{lounge ? `${tk.ticket_number} waits in the lounge` : `Complete ${tk.ticket_number}`}</h2>
+        {lounge && <p className="mt-1 text-sm text-neutral-500">You are done with the customer and can serve the next one. They stay on your desk, with their waiting time, until the car is handed over.</p>}
         {parts ? (
           <p className="mt-1 text-sm text-neutral-500">Mark this parts request as done.</p>
         ) : (
@@ -911,7 +954,7 @@ function CompleteDialog({ tk, parts, onCancel, onDone }: { tk: QueueTicket; part
             Cancel
           </button>
           <button type="button" onClick={() => onDone(wip)} className={`${primary} flex-1`}>
-            Complete
+            {lounge ? "To the lounge" : "Complete"}
           </button>
         </div>
       </div>
