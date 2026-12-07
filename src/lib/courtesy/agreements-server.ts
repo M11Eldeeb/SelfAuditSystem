@@ -71,7 +71,7 @@ export async function courtesyStaff(): Promise<{ user: CurrentUser; branchId: st
     return { user: own, branchId: own.branch_id, canEdit: true };
   }
   const user = await requireAnyViewer(["officer", "branch_admin", "service_advisor", "queue_user"]);
-  refuseNonReception(user);
+  refuseNonReception(user, { courtesy: true });
   const all = user.role === "officer";
   return { user, branchId: all ? null : (user.branch_id ?? NO_BRANCH), canEdit: !user.viewOnly };
 }
@@ -80,10 +80,11 @@ export async function courtesyStaff(): Promise<{ user: CurrentUser; branchId: st
 export async function branchAdvisors(branchId: string): Promise<{ id: string; name: string }[]> {
   const { data } = await createAdminClient()
     .from("self_audit_users")
-    .select("id, full_name, email, role, queue_role")
+    .select("id, full_name, email, role, queue_role, courtesy_access")
     .eq("branch_id", branchId);
   return (data ?? [])
-    .filter((u) => u.role === "service_advisor" || u.queue_role === "advisor" || u.queue_role === "manager")
+    // also a queue account given courtesy car access (e.g. a receptionist): he hands cars over as a service advisor
+    .filter((u) => u.role === "service_advisor" || u.queue_role === "advisor" || u.queue_role === "manager" || (u.role === "queue_user" && u.courtesy_access))
     .map((u) => ({ id: u.id, name: (u.full_name || u.email.split("@")[0].replace(/[._]/g, " ")).trim() }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

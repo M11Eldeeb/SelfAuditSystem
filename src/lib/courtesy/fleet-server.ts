@@ -24,7 +24,7 @@ export const canManageFleet = (u: CurrentUser) =>
  * Who sets a car's status (available, maintenance, accident ..., "It's back - mark available"): who manages the cars, and a
  * service advisor who was given it on the account (Users page); the advisor has nothing else of managing.
  */
-export const canSetCondition = (u: CurrentUser) => canManageFleet(u) || (!u.viewOnly && !!u.courtesy_access && !!u.branch_id && (u.role === "service_advisor" || (u.role === "queue_user" && u.queue_role === "advisor")));
+export const canSetCondition = (u: CurrentUser) => canManageFleet(u) || (!u.viewOnly && !!u.courtesy_access && !!u.branch_id && (u.role === "service_advisor" || u.role === "queue_user"));
 /** Who may change a branch's courtesy car terms: the same people who manage its cars. */
 export const canEditTerms = canManageFleet;
 /** The registration cards (istimara): warranty officers and national managers; everyone else only sees them. */

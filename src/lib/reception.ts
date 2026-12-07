@@ -10,21 +10,27 @@ import { requireAnyRole, type CurrentUser } from "@/lib/auth";
 export const isReception = (u: Pick<CurrentUser, "role" | "queue_role">) => u.role === "queue_user" && (u.queue_role === "advisor" || u.queue_role === "manager");
 
 /**
+ * Another queue-only account (e.g. a receptionist) given courtesy car access on the account (Users page): the Courtesy Cars
+ * pages of the service advisor area, working with them as a service advisor does - and nothing else of that area.
+ */
+export const isCourtesyReception = (u: Pick<CurrentUser, "role" | "queue_role"> & { courtesy_access?: boolean | null }) => u.role === "queue_user" && !isReception(u) && !!u.courtesy_access;
+
+/**
  * The reception manager / supervisor of a branch (queue manager on the account), whether the account's role is "Customer queue
  * only" or "Service advisor": sees and does everything of the branch's service advisors, not only what is in their own name.
  */
 export const isReceptionManager = (u: Pick<CurrentUser, "role" | "queue_role" | "branch_id">) => (u.role === "queue_user" || u.role === "service_advisor") && u.queue_role === "manager" && !!u.branch_id;
 
 /** A service advisor page: the service advisor, or the reception team. */
-export async function requireAdvisorArea(): Promise<CurrentUser> {
+export async function requireAdvisorArea(opts: { courtesy?: boolean } = {}): Promise<CurrentUser> {
   const user = await requireAnyRole(["service_advisor", "queue_user"]);
-  if (user.role === "queue_user" && !isReception(user)) redirect("/queue");
+  if (user.role === "queue_user" && !isReception(user) && !(opts.courtesy && isCourtesyReception(user))) redirect("/queue");
   return user;
 }
 
 /** In a server action shared with other roles: a queue-only account that is not reception gets nothing. */
-export function refuseNonReception(u: Pick<CurrentUser, "role" | "queue_role">) {
-  if (u.role === "queue_user" && !isReception(u)) throw new Error("Not available for this account.");
+export function refuseNonReception(u: Pick<CurrentUser, "role" | "queue_role"> & { courtesy_access?: boolean | null }, opts: { courtesy?: boolean } = {}) {
+  if (u.role === "queue_user" && !isReception(u) && !(opts.courtesy && isCourtesyReception(u))) throw new Error("Not available for this account.");
 }
 
 /** Does a complaint's advisor name (as typed in the complaints file) mean this person? */

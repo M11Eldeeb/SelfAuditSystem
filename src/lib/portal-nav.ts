@@ -12,7 +12,7 @@ import { getRejectedClaimsAccess } from "@/lib/rejected-claims-server";
 import { techClaimsWaiting } from "@/lib/tech-claims/server";
 import { createClient } from "@/lib/supabase/server";
 import { branchHasSubDealer } from "@/lib/dashboard/sub-dealer-access";
-import { isReception, isReceptionManager } from "@/lib/reception";
+import { isCourtesyReception, isReception, isReceptionManager } from "@/lib/reception";
 import { getQueueAccess, queueBranches, type QueueAccess, type QueueBranch } from "@/lib/queue/server";
 import { SPARE_PARTS_OPEN } from "@/lib/queue/core";
 import { QUEUE_GROUP } from "@/lib/rail";
@@ -254,6 +254,8 @@ export async function advisorNav(user: CurrentUser): Promise<PortalNav> {
   const [feedback, notifications, service] = await Promise.all([feedbackLink(user.id, "/advisor/feedback"), getNotifications(user), serviceMenu("/advisor")]);
   // The reception team (customer queue): the same pages without the branch dashboard, plus Query.
   const reception = isReception(user);
+  // A queue account given courtesy car access (e.g. a receptionist): Courtesy Cars only.
+  if (isCourtesyReception(user)) return { links: withQueue([...ADVISOR_LINKS.filter((l) => l.href === "/advisor/courtesy-cars"), feedback], service.queue), notifications, kpis: [] };
   const links = reception ? [...ADVISOR_LINKS.filter((l) => l.href !== "/advisor/dashboard"), { href: "/advisor/query", label: "Query" }] : isReceptionManager(user) ? [...ADVISOR_LINKS, { href: "/advisor/query", label: "Query" }] : ADVISOR_LINKS;
   // The reception team has no branch dashboard: the Service and Complaints dashboards; the reception manager also the warranty Overview.
   const overview: RailKpi[] = user.queue_role === "manager" ? [{ href: "/advisor/dashboard?tab=overview", label: "Overview", title: "Warranty KPI overview", dept: "warranty" }] : [];
@@ -273,6 +275,6 @@ export async function portalNavFor(user: CurrentUser): Promise<PortalNav | null>
   if (user.role === "manager" || user.role === "national_manager") return adminNav({ ...user, role: "officer", viewOnly: true, managerKind: user.role });
   if (user.role === "service_manager") return auditNav({ ...user, role: "branch_admin", viewOnly: true, managerKind: "service_manager" });
   if (user.role === "branch_admin") return auditNav(user);
-  if (user.role === "service_advisor" || isReception(user)) return advisorNav(user);
+  if (user.role === "service_advisor" || isReception(user) || isCourtesyReception(user)) return advisorNav(user);
   return null;
 }
