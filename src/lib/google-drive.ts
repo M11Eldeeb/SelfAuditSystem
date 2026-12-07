@@ -157,6 +157,11 @@ async function accessToken(): Promise<string> {
   }
 }
 
+/** A short-lived access token of the connected Drive account (drive.file: the files the portal made), for the Sheets API. */
+export async function driveAccessToken(): Promise<string> {
+  return accessToken();
+}
+
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
   await refuseWhileViewing(init.method ?? "GET");
   const token = await accessToken();
