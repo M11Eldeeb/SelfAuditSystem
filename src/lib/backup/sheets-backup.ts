@@ -78,16 +78,19 @@ const quoteTab = (tab: string) => `'${tab.replace(/'/g, "''")}'`;
 
 /** A new spreadsheet in the backup folder, its one tab sized to the table's columns. */
 async function newSpreadsheet(token: string, folderId: string, name: string, tab: string, width: number): Promise<string> {
-  const file = await google<{ id: string }>(token, `${DRIVE}/files?supportsAllDrives=true&fields=id`, {
+  // One left over from a run that stopped half-way is used again, so the folder never has two of the same name.
+  const q = `'${folderId}' in parents and name = '${name.replace(/['\\]/g, "")}' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`;
+  const found = await google<{ files?: { id: string }[] }>(token, `${DRIVE}/files?${new URLSearchParams({ q, fields: "files(id)", pageSize: "1", supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives" })}`);
+  const file = found.files?.[0] ?? (await google<{ id: string }>(token, `${DRIVE}/files?supportsAllDrives=true&fields=id`, {
     method: "POST",
     body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.spreadsheet", parents: [folderId] }),
-  });
+  }));
   const meta = await google<{ sheets: { properties: { sheetId: number } }[] }>(token, `${SHEETS}/${file.id}?fields=sheets.properties.sheetId`);
   await google(token, `${SHEETS}/${file.id}:batchUpdate`, {
     method: "POST",
     body: JSON.stringify({
       requests: [
-        { updateSheetProperties: { properties: { sheetId: meta.sheets[0].properties.sheetId, title: tab, gridProperties: { rowCount: 1, columnCount: width, frozenRowCount: 1 } }, fields: "title,gridProperties(rowCount,columnCount,frozenRowCount)" } },
+        { updateSheetProperties: { properties: { sheetId: meta.sheets[0].properties.sheetId, title: tab, gridProperties: { rowCount: 2, columnCount: width, frozenRowCount: 1 } }, fields: "title,gridProperties(rowCount,columnCount,frozenRowCount)" } },
       ],
     }),
   });
@@ -97,12 +100,12 @@ async function newSpreadsheet(token: string, folderId: string, name: string, tab
 async function addTab(token: string, spreadsheetId: string, tab: string, width: number) {
   await google(token, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
     method: "POST",
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: tab, gridProperties: { rowCount: 1, columnCount: width, frozenRowCount: 1 } } } }] }),
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: tab, gridProperties: { rowCount: 2, columnCount: width, frozenRowCount: 1 } } } }] }),
   });
 }
 
 async function append(token: string, spreadsheetId: string, tab: string, rows: (string | number | boolean)[][], header: string[] | null) {
-  // A fresh tab has one empty row: the header goes into it, then the rows are appended below.
+  // A fresh tab has two empty rows: the header goes into it, then the rows are appended below.
   if (header) await google(token, `${SHEETS}/${spreadsheetId}/values/${encodeURIComponent(`${quoteTab(tab)}!A1`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [header] }) });
   let i = 0;
   while (i < rows.length) {
