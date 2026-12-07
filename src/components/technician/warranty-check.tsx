@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readVinPhoto } from "./read-vin";
 import { cleanVin, vinIsValid } from "@/lib/vin/vin-repair";
 
 const GWS_URL = "https://gws.smil.com/gws/login";
+/** GWS is a desktop site (laid out 1366 px wide, no phone layout): it is shown at that width, shrunk to the screen. */
+const GWS_WIDTH = 1366;
 
 const T = {
   en: {
@@ -26,6 +28,8 @@ const T = {
     hide: "Close GWS",
     newTab: "Open in a new tab",
     gwsHint: "If GWS does not keep you logged in here, open it in a new tab.",
+    fit: "Fit",
+    sideways: "Turn the phone sideways for a bigger GWS",
     copied: "✓ Copied",
     steps: ["Log in to GWS (the phone can remember the password)", "Query › Vehicle Query", "Paste the VIN in the VIN box", "Open WTY Info"],
   },
@@ -48,6 +52,8 @@ const T = {
     hide: "أغلق GWS",
     newTab: "افتح في تبويب جديد",
     gwsHint: "إذا لم يبقَ تسجيل الدخول في GWS هنا، افتحه في تبويب جديد.",
+    fit: "ملاءمة",
+    sideways: "أدر الجوال أفقياً لتكبير GWS",
     copied: "✓ تم النسخ",
     steps: ["سجّل الدخول إلى GWS (يمكن للجوال حفظ كلمة المرور)", "Query › Vehicle Query", "الصق رقم الهيكل في خانة VIN", "افتح WTY Info"],
   },
@@ -63,7 +69,7 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [gws, setGws] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
+  const [gwsOpened, setGwsOpened] = useState(false);
 
   async function take(file: File | undefined) {
     if (!file) return;
@@ -94,7 +100,7 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
     const copying = navigator.clipboard?.writeText(vin) ?? Promise.reject(new Error("no clipboard"));
     if (open) {
       setGws(true);
-      setTimeout(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      setGwsOpened(true);
     }
     try {
       await copying;
@@ -169,31 +175,99 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
         </div>
       )}
 
-      <div ref={panel} className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-neutral-200">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-bold text-neutral-900">{t.gws}</span>
-          <div className="flex gap-2">
-            <a href={GWS_URL} target="_blank" rel="noopener noreferrer" className="rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-neutral-300">
-              {t.newTab}
-            </a>
-            <button type="button" onClick={() => setGws((v) => !v)} className="rounded-lg bg-neutral-900 px-3 py-2 text-sm font-bold text-white">
-              {gws ? t.hide : t.show}
-            </button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-3 ring-1 ring-neutral-200">
+        <span className="font-bold text-neutral-900">{t.gws}</span>
+        <div className="flex gap-2">
+          <a href={GWS_URL} target="_blank" rel="noopener noreferrer" className="rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-neutral-300">
+            {t.newTab}
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              setGws(true);
+              setGwsOpened(true);
+            }}
+            className="rounded-lg bg-neutral-900 px-3 py-2 text-sm font-bold text-white"
+          >
+            {t.show}
+          </button>
         </div>
-        {gws && (
-          <>
-            <iframe src={GWS_URL} title="GWS" className="h-[80vh] w-full rounded-xl ring-1 ring-neutral-200" />
-            <p className="text-xs text-neutral-500">{t.gwsHint}</p>
-          </>
-        )}
       </div>
+
+      {/* Kept on the page once opened (hidden when closed), so GWS stays where the technician left it. */}
+      {gwsOpened && <GwsScreen t={t} vin={valid ? vin : ""} open={gws} onClose={() => setGws(false)} onCopy={() => void copy(false)} copied={copied} />}
 
       <ol className="list-decimal space-y-1 rounded-2xl bg-neutral-50 p-4 ps-8 text-sm text-neutral-700 ring-1 ring-neutral-200">
         {t.steps.map((s) => (
           <li key={s}>{s}</li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** GWS full screen: the desktop site at its own width, shrunk to fit the screen; zoom in / out, scroll when zoomed. */
+function GwsScreen({ t, vin, open, onClose, onCopy, copied }: { t: (typeof T)["en"] | (typeof T)["ar"]; vin: string; open: boolean; onClose: () => void; onCopy: () => void; copied: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [zoom, setZoom] = useState<number | null>(null); // null: fit the width
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // hidden (closed) measures 0: keep the last size so GWS is not reloaded
+    const ro = new ResizeObserver(() => el.clientWidth > 0 && setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fit = size.w ? Math.min(1, size.w / GWS_WIDTH) : 1;
+  const scale = zoom ?? fit;
+  const step = (k: number) => setZoom(Math.min(1.5, Math.max(fit, Math.round(scale * k * 100) / 100)));
+  const btn = "min-h-10 min-w-10 rounded-lg bg-white/10 px-3 text-sm font-bold text-white active:bg-white/20";
+
+  return (
+    <div className={`fixed inset-0 z-50 flex flex-col bg-neutral-900 ${open ? "" : "hidden"}`}>
+      <div className="flex flex-wrap items-center gap-2 p-2" dir="ltr">
+        {vin && (
+          <button type="button" onClick={onCopy} className="rounded-lg bg-white px-3 py-2 font-mono text-sm font-bold tracking-wider text-neutral-900">
+            {copied ? "✓ " : ""}
+            {vin}
+          </button>
+        )}
+        <div className="ms-auto flex items-center gap-1">
+          <button type="button" className={btn} onClick={() => step(1 / 1.25)} aria-label="Zoom out">
+            −
+          </button>
+          <button type="button" className={btn} onClick={() => setZoom(null)}>
+            {t.fit}
+          </button>
+          <button type="button" className={btn} onClick={() => step(1.25)} aria-label="Zoom in">
+            +
+          </button>
+          <a href={GWS_URL} target="_blank" rel="noopener noreferrer" className={`${btn} flex items-center`} aria-label={t.newTab}>
+            ↗
+          </a>
+          <button type="button" className={`${btn} bg-red-600`} onClick={onClose} aria-label={t.hide}>
+            ✕
+          </button>
+        </div>
+      </div>
+      <p className="px-3 pb-1 text-xs text-neutral-400">
+        <span className="landscape:hidden">{t.sideways} · </span>
+        {t.gwsHint}
+      </p>
+      <div ref={box} className="relative flex-1 overflow-auto bg-white">
+        {size.w > 0 && (
+          <div style={{ width: GWS_WIDTH * scale, height: Math.max(size.h, 700 * scale) }}>
+            <iframe
+              src={GWS_URL}
+              title="GWS"
+              style={{ width: GWS_WIDTH, height: Math.max(size.h, 700 * scale) / scale, transform: `scale(${scale})`, transformOrigin: "0 0", border: 0 }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
