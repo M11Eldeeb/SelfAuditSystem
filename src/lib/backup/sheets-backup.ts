@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DriveError, driveAccessToken, ensureFolder, getDriveStatus } from "@/lib/google-drive";
+import { readableShape, readableTableName } from "@/lib/backup/readable";
 
 /**
  * Nightly data backup to Google Sheets (migration 0219). One spreadsheet per table in the Drive folder
@@ -122,15 +123,13 @@ async function append(token: string, spreadsheetId: string, tab: string, rows: (
 const sameColumns = (a: string[] | null, b: string[]) => !!a && a.length === b.length && a.every((c, i) => c === b[i]);
 
 /** Appends one page of rows to the table's sheet: a new tab when its columns changed, a new spreadsheet before the cell limit. */
-async function write(token: string, folderId: string, st: State, columns: string[], rows: Record<string, unknown>[], stamp: string) {
-  const width = columns.length + 1;
-  const values = rows.map((r) => [stamp, ...columns.map((c) => cell(r[c]))]);
-  const header = ["backed_up_at", ...columns];
+async function write(token: string, folderId: string, st: State, name: string, columns: string[], header: string[], values: (string | number | boolean)[][], stamp: string) {
+  const width = header.length;
   let fresh = false;
   if (!st.spreadsheet_id || st.cells + (values.length + 1) * width > MAX_CELLS) {
     if (st.spreadsheet_id) st.part += 1;
     st.tab = "data";
-    st.spreadsheet_id = await newSpreadsheet(token, folderId, st.part > 1 ? `${st.table_name} (part ${st.part})` : st.table_name, st.tab, width);
+    st.spreadsheet_id = await newSpreadsheet(token, folderId, st.part > 1 ? `${name} (part ${st.part})` : name, st.tab, width);
     st.cells = width;
     st.columns = columns;
     fresh = true;
@@ -148,7 +147,45 @@ async function write(token: string, folderId: string, st: State, columns: string
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
 
-export async function runDataBackup(): Promise<BackupResult> {
+/**
+ * The two copies: "exact" (every column as stored, for restoring the database) and "readable" (references written as
+ * names, plain headers, Saudi time - for working from Excel if the portal is ever down).
+ */
+export type BackupMode = "exact" | "readable";
+
+// The readable copy also leaves out the portal's own bookkeeping, which means nothing outside it.
+const SKIP_READABLE = new Set([
+  ...SKIP,
+  "self_audit_claim_hashes",
+  "self_audit_upload_batch_kept_claims",
+  "self_audit_drive_folders",
+  "self_audit_page_visits",
+  "self_audit_login_failures",
+  "self_audit_view_as_log",
+  "self_audit_docs_index",
+  "self_audit_docs_sync",
+  "self_audit_sub_dealer_sync",
+  "self_audit_feature_flags",
+  "self_audit_mail_templates",
+  "self_audit_mail_settings",
+  "self_audit_email_log",
+  "self_audit_qc_exports",
+]);
+
+type Shape = (columns: string[], rows: Record<string, unknown>[], stamp: string, firstCopy: boolean) => { header: string[]; values: (string | number | boolean)[][] };
+
+const exactShape: Shape = (columns, rows, stamp) => ({
+  header: ["backed_up_at", ...columns],
+  values: rows.map((r) => [stamp, ...columns.map((c) => cell(r[c]))]),
+});
+
+const MODES: Record<BackupMode, { prefix: string; folderKey: string; folder: string; rpc: string; skip: Set<string>; name: (table: string) => string; shape: Shape }> = {
+  exact: { prefix: "", folderKey: "backup:root", folder: "Portal data backup", rpc: "backup_rows", skip: SKIP, name: (t) => t, shape: exactShape },
+  readable: { prefix: "readable:", folderKey: "backup:readable", folder: "Portal data backup (readable)", rpc: "backup_readable_rows", skip: SKIP_READABLE, name: readableTableName, shape: readableShape },
+};
+
+export async function runDataBackup(modeKey: BackupMode = "exact"): Promise<BackupResult> {
+  const mode = MODES[modeKey];
   const started = Date.now();
   const left = () => BUDGET_MS - (Date.now() - started);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -161,7 +198,7 @@ export async function runDataBackup(): Promise<BackupResult> {
   let folderId: string;
   try {
     token = await driveAccessToken();
-    folderId = await ensureFolder("backup:root", "Portal data backup", drive.rootFolderId);
+    folderId = await ensureFolder(mode.folderKey, mode.folder, drive.rootFolderId);
   } catch (e) {
     return { ...result, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -177,9 +214,10 @@ export async function runDataBackup(): Promise<BackupResult> {
   const save = (st: State) => admin.from("self_audit_backup_state").upsert({ ...st, last_run_at: new Date().toISOString() });
 
   for (const { table_name, columns } of tables as { table_name: string; columns: string[] }[]) {
-    if (SKIP.has(table_name)) continue;
-    const st: State = states.get(table_name) ?? {
-      table_name, spreadsheet_id: null, part: 1, tab: null, columns: null, cells: 0, since_xid: null, pass_xid: null, after_ctid: null, pass_day: null, rows_total: 0, last_rows: 0, last_run_at: null, last_error: null,
+    if (mode.skip.has(table_name)) continue;
+    const key = mode.prefix + table_name;
+    const st: State = states.get(key) ?? {
+      table_name: key, spreadsheet_id: null, part: 1, tab: null, columns: null, cells: 0, since_xid: null, pass_xid: null, after_ctid: null, pass_day: null, rows_total: 0, last_rows: 0, last_run_at: null, last_error: null,
     };
     if (st.pass_xid == null) {
       if (st.pass_day === today) {
@@ -198,7 +236,7 @@ export async function runDataBackup(): Promise<BackupResult> {
     let rows = 0;
     try {
       while (left() > 8_000) {
-        const { data, error } = await admin.rpc("backup_rows", { p_table: table_name, p_since: st.since_xid, p_after: st.after_ctid, p_limit: PAGE });
+        const { data, error } = await admin.rpc(mode.rpc, { p_table: table_name, p_since: st.since_xid, p_after: st.after_ctid, p_limit: PAGE });
         if (error) throw new Error(error.message);
         const page = ((data?.rows ?? []) as [string, Record<string, unknown>][]);
         if (!page.length) {
@@ -207,7 +245,9 @@ export async function runDataBackup(): Promise<BackupResult> {
           st.after_ctid = null;
           break;
         }
-        await write(token, folderId, st, columns, page.map((p) => p[1]), new Date().toISOString().replace("T", " ").slice(0, 19));
+        const stamp = new Date().toISOString().replace("T", " ").slice(0, 19);
+        const shaped = mode.shape(columns, page.map((p) => p[1]), stamp, st.since_xid == null);
+        await write(token, folderId, st, mode.name(table_name), columns, shaped.header, shaped.values, stamp);
         st.after_ctid = page[page.length - 1][0];
         st.rows_total += page.length;
         st.last_rows += page.length;
