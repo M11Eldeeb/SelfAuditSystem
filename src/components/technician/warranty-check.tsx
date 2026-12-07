@@ -21,6 +21,11 @@ const T = {
     none: "The VIN could not be read - take a closer, straight photo, or type it",
     copyOpen: "Copy VIN & open GWS",
     copy: "Copy VIN",
+    gws: "GWS",
+    show: "Open GWS here",
+    hide: "Close GWS",
+    newTab: "Open in a new tab",
+    gwsHint: "If GWS does not keep you logged in here, open it in a new tab.",
     copied: "✓ Copied",
     steps: ["Log in to GWS (the phone can remember the password)", "Query › Vehicle Query", "Paste the VIN in the VIN box", "Open WTY Info"],
   },
@@ -38,6 +43,11 @@ const T = {
     none: "تعذّرت قراءة رقم الهيكل - صوّر من أقرب وبشكل مستقيم، أو اكتبه",
     copyOpen: "انسخ الرقم وافتح GWS",
     copy: "انسخ الرقم",
+    gws: "GWS",
+    show: "افتح GWS هنا",
+    hide: "أغلق GWS",
+    newTab: "افتح في تبويب جديد",
+    gwsHint: "إذا لم يبقَ تسجيل الدخول في GWS هنا، افتحه في تبويب جديد.",
     copied: "✓ تم النسخ",
     steps: ["سجّل الدخول إلى GWS (يمكن للجوال حفظ كلمة المرور)", "Query › Vehicle Query", "الصق رقم الهيكل في خانة VIN", "افتح WTY Info"],
   },
@@ -52,6 +62,8 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
   const [sure, setSure] = useState(false);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [gws, setGws] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
 
   async function take(file: File | undefined) {
     if (!file) return;
@@ -78,9 +90,12 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
   }
 
   async function copy(open: boolean) {
-    // Copy while this page still has the focus, then open GWS in the same tap (so the phone does not block it).
+    // Copy, then show GWS inside the page (GWS itself is another site: the VIN is pasted there by the technician).
     const copying = navigator.clipboard?.writeText(vin) ?? Promise.reject(new Error("no clipboard"));
-    if (open) window.open(GWS_URL, "_blank", "noopener");
+    if (open) {
+      setGws(true);
+      setTimeout(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    }
     try {
       await copying;
     } catch {
@@ -153,6 +168,26 @@ export function WarrantyCheck({ lang }: { lang: "en" | "ar" }) {
           </div>
         </div>
       )}
+
+      <div ref={panel} className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-neutral-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-neutral-900">{t.gws}</span>
+          <div className="flex gap-2">
+            <a href={GWS_URL} target="_blank" rel="noopener noreferrer" className="rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-neutral-300">
+              {t.newTab}
+            </a>
+            <button type="button" onClick={() => setGws((v) => !v)} className="rounded-lg bg-neutral-900 px-3 py-2 text-sm font-bold text-white">
+              {gws ? t.hide : t.show}
+            </button>
+          </div>
+        </div>
+        {gws && (
+          <>
+            <iframe src={GWS_URL} title="GWS" className="h-[80vh] w-full rounded-xl ring-1 ring-neutral-200" />
+            <p className="text-xs text-neutral-500">{t.gwsHint}</p>
+          </>
+        )}
+      </div>
 
       <ol className="list-decimal space-y-1 rounded-2xl bg-neutral-50 p-4 ps-8 text-sm text-neutral-700 ring-1 ring-neutral-200">
         {t.steps.map((s) => (
