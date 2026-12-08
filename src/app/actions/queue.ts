@@ -265,6 +265,10 @@ async function update(a: QueueAccess, ticketId: string, from: TicketStatus[], va
 export async function completeTicket(ticketId: string, wipNumber: string, lounge = false): Promise<{ error?: string }> {
   const a = await access();
   const wip = String(wipNumber ?? "").trim().slice(0, 30);
+  // A service customer is completed only with the WIP number of the job (the spare parts desk has none).
+  const tk = await ticketFor(a, ticketId);
+  if (!tk) return { error: "Ticket not found." };
+  if (kindOf(tk) !== "parts" && !/^\d{5}$/.test(wip)) return { error: "Enter the WIP number (5 digits) to complete. · أدخل رقم أمر العمل (5 أرقام)." };
   const now = new Date().toISOString();
   return update(a, ticketId, ["called", "in_service"], { status: "completed", closed_at: now, ...(lounge ? { lounge_at: now } : {}), ...(wip ? { wip_number: wip } : {}) });
 }

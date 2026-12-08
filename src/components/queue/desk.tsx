@@ -979,6 +979,7 @@ function Info({ label, value, ltr, href }: { label: string; value: string; ltr?:
 
 function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: QueueTicket; parts: boolean; lounge?: boolean; onCancel: () => void; onDone: (wip: string) => void }) {
   const [wip, setWip] = useState(tk.wip_number ?? "");
+  const wipOk = parts || /^\d{5}$/.test(wip.trim());
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
@@ -988,15 +989,15 @@ function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: Q
           <p className="mt-1 text-sm text-neutral-500">Mark this parts request as done.</p>
         ) : (
           <>
-            <p className="mt-1 text-sm text-neutral-500">The WIP number of this job (optional).</p>
-            <input value={wip} onChange={(e) => setWip(e.target.value)} dir="ltr" inputMode="numeric" placeholder="WIP number" className="mt-3 h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" autoFocus />
+            <p className="mt-1 text-sm text-neutral-500">The WIP number of this job (required, 5 digits).</p>
+            <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP number" className="mt-3 h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" autoFocus />
           </>
         )}
         <div className="mt-5 flex gap-2">
           <button type="button" onClick={onCancel} className={`${ghost} flex-1`}>
             Cancel
           </button>
-          <button type="button" onClick={() => onDone(wip)} className={`${primary} flex-1`}>
+          <button type="button" disabled={!wipOk} onClick={() => onDone(wip.trim())} className={`${primary} flex-1 disabled:opacity-40`}>
             {lounge ? "To the lounge" : "Complete"}
           </button>
         </div>
