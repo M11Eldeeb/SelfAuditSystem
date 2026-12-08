@@ -98,7 +98,7 @@ export async function recordQcFindings(checkId: string, sheet: Checklist | null)
       note: (sheet.clarify?.[i.id] || "").slice(0, 500) || null,
       branch_id: check.branch_id,
       qc_no: check.qc_no,
-      wip_no: check.wip_no,
+      wip_no: digits(check.wip_no) || check.wip_no, // the number only ("RSS-43522" -> "43522"), as the queue and Open WIPs have it
       vin: check.vin,
       model: check.model,
       advisor_id: advisor.id,

@@ -25,6 +25,8 @@ export type QcCoverage = {
   saleTypes: CoverageGroup[];
   /** The latest vehicles without a QC (up to 100). */
   missing: CoverageMissing[];
+  /** Branches with vehicles in the period but no QC at all yet: not counted. */
+  noQcBranches: string[];
 };
 
 /** Both counts (the page switches between them). */
@@ -33,6 +35,8 @@ export async function getQcCoverageBoth(user: CurrentUser, opts: { range: QcRang
   return { queue, wips };
 }
 
+// The QC form saves the WIP with the branch's prefix ("RSS-43522"), the queue and Open WIPs the number only ("43522"):
+// compared by their digits.
 const wipKey = (branchId: string | null, wip: string | null | undefined) => `${branchId ?? ""}|${String(wip ?? "").replace(/\D/g, "").replace(/^0+/, "")}`;
 
 type Vehicle = { key: string; branchId: string | null; wip: string; day: string; who: string | null; model: string | null; saleType: string | null };
@@ -43,7 +47,27 @@ export async function getQcCoverage(user: CurrentUser, opts: { range: QcRangeKey
   const scope = qcBranchScope(user) ?? opts.branchId ?? null;
   const among = !scope && opts.branchIds?.length ? opts.branchIds : null;
   const start = qcRangeStart(opts.range);
-  const empty: QcCoverage = { source: opts.source, ready: true, total: 0, withQc: 0, noWip: 0, branches: [], saleTypes: [], missing: [] };
+  const empty: QcCoverage = { source: opts.source, ready: true, total: 0, withQc: 0, noWip: 0, branches: [], saleTypes: [], missing: [], noQcBranches: [] };
+
+  // Every QC of the branches (any time): which WIPs had one, and the day each branch started QC. A branch's vehicles count
+  // only from its first QC day (before it the branch had no quality controller).
+  const checked = new Set<string>();
+  const qcStart = new Map<string, string>();
+  const qcRows: { branch_id: string | null; wip_no: string | null; created_at: string; model: string | null }[] = [];
+  for (let page = 0; ; page++) {
+    let q = admin.from("self_audit_qc_checks").select("branch_id, wip_no, created_at, model");
+    if (scope) q = q.eq("branch_id", scope);
+    else if (among) q = q.in("branch_id", among);
+    const { data } = await q.order("created_at").range(page * 1000, page * 1000 + 999);
+    qcRows.push(...((data ?? []) as typeof qcRows));
+    if (!data || data.length < 1000) break;
+  }
+  for (const c of qcRows) {
+    checked.add(wipKey(c.branch_id, c.wip_no));
+    const day = ksaDay(Date.parse(c.created_at));
+    if (c.branch_id && (!qcStart.has(c.branch_id) || day < qcStart.get(c.branch_id)!)) qcStart.set(c.branch_id, day);
+  }
+  const noQc = new Set<string>();
 
   const vehicles = new Map<string, Vehicle>();
   let noWip = 0;
@@ -65,11 +89,18 @@ export async function getQcCoverage(user: CurrentUser, opts: { range: QcRangeKey
       }
       const key = wipKey(r.branch_id, wip);
       if (vehicles.has(key)) continue;
+      const day = opts.source === "queue" ? (r.closed_at ? ksaDay(Date.parse(r.closed_at)) : "") : (r.received ?? r.first_seen ?? "");
+      const from = qcStart.get(r.branch_id ?? "");
+      if (!from) {
+        if (r.branch_id) noQc.add(r.branch_id);
+        continue;
+      }
+      if (day < from) continue;
       vehicles.set(key, {
         key,
         branchId: r.branch_id,
         wip: String(wip).trim(),
-        day: opts.source === "queue" ? (r.closed_at ? ksaDay(Date.parse(r.closed_at)) : "") : (r.received ?? r.first_seen ?? ""),
+        day,
         who: opts.source === "queue" ? r.advisor_name : r.operator,
         model: r.model ?? null,
         saleType: r.sale_type ?? null,
@@ -78,14 +109,16 @@ export async function getQcCoverage(user: CurrentUser, opts: { range: QcRangeKey
     if (!data || data.length < 1000) break;
   }
 
-  // Which of these WIPs had a QC (any time) at the same branch.
-  const checked = new Set<string>();
-  const wips = [...new Set([...vehicles.values()].map((v) => v.wip))];
-  for (let i = 0; i < wips.length; i += 300) {
-    let q = admin.from("self_audit_qc_checks").select("branch_id, wip_no").in("wip_no", wips.slice(i, i + 300));
-    if (scope) q = q.eq("branch_id", scope);
-    const { data } = await q;
-    for (const c of (data ?? []) as { branch_id: string | null; wip_no: string | null }[]) checked.add(wipKey(c.branch_id, c.wip_no));
+  // Open WIPs: a WIP invoiced before the report's WIPs were kept (migration 0221) is no longer there, though it went
+  // through the workshop - its QC in the period counts it.
+  if (opts.source === "wips") {
+    const startDay = start ? ksaDay(start.getTime()) : "";
+    for (const c of qcRows) {
+      const key = wipKey(c.branch_id, c.wip_no);
+      const day = ksaDay(Date.parse(c.created_at));
+      if (vehicles.has(key) || day < startDay) continue;
+      vehicles.set(key, { key, branchId: c.branch_id, wip: String(c.wip_no ?? "").replace(/\D/g, ""), day, who: null, model: c.model, saleType: "Invoiced (QC day)" });
+    }
   }
 
   const { data: branchRows } = await admin.from("self_audit_branches").select("id, name");
@@ -108,6 +141,7 @@ export async function getQcCoverage(user: CurrentUser, opts: { range: QcRangeKey
     total: all.length,
     withQc: all.filter((v) => checked.has(v.key)).length,
     noWip: opts.source === "queue" ? noWip : 0,
+    noQcBranches: [...noQc].map((id) => branchName.get(id) ?? "—").sort(),
     branches: group((v) => branchName.get(v.branchId ?? "") ?? "No branch"),
     saleTypes: opts.source === "wips" ? group((v) => v.saleType || "Not given") : [],
     missing: all

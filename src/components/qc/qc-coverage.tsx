@@ -89,8 +89,10 @@ export function QcCoverageView({ data }: { data: QcCoverageBoth }) {
           </div>
           <p className="px-4 pb-3 text-xs text-neutral-500">
             {c.source === "queue"
-              ? "Throughput: the service customers completed in the Customer Queue in the period (one per WIP number). A vehicle had a QC when a QC of the branch has its WIP number."
-              : "Throughput: the WIPs received in the period, from the Open WIPs report (kept after they are invoiced). A vehicle had a QC when a QC of the branch has its WIP number."}
+              ? "Throughput: the service customers completed in the Customer Queue in the period (one per WIP number)."
+              : "Throughput: the WIPs received in the period, from the Open WIPs report, plus the WIPs with a QC that were invoiced before the report's WIPs were kept."}
+            {" A vehicle had a QC when a QC of the branch has its WIP number. Each branch counts from the day of its first QC."}
+            {c.noQcBranches.length > 0 && ` Not counted (no QC yet): ${c.noQcBranches.join(", ")}.`}
             {c.noWip > 0 && ` ${c.noWip} completed customer${c.noWip > 1 ? "s" : ""} without a WIP number (before it was required) are not counted.`}
           </p>
           <Groups title="Branch" rows={c.branches} />
