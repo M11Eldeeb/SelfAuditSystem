@@ -1,7 +1,9 @@
 "use client";
 
 import { use, useState } from "react";
-import type { CoverageGroup, CoverageSource, QcCoverage } from "@/lib/qc/coverage";
+import type { CoverageGroup, CoverageMissing, CoverageSource, QcCoverage } from "@/lib/qc/coverage";
+import { downloadXlsx } from "@/components/dashboard/sections/invoicing-export";
+import { Glyph } from "@/components/ui/glyph";
 
 export type QcCoverageBoth = Record<CoverageSource, QcCoverage>;
 
@@ -99,7 +101,13 @@ export function QcCoverageView({ data }: { data: QcCoverageBoth }) {
           <Groups title="Sale type" rows={c.saleTypes} />
           {c.missing.length > 0 && (
             <details className="border-t border-neutral-100">
-              <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold text-neutral-800">Vehicles without a QC ({c.total - c.withQc}{c.total - c.withQc > c.missing.length ? `, latest ${c.missing.length}` : ""})</summary>
+              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-neutral-800">
+                <span>
+                  Vehicles without a QC ({c.total - c.withQc}
+                  {c.missing.length > 100 ? ", latest 100 shown" : ""})
+                </span>
+                <ExportMissing c={c} />
+              </summary>
               <div className="max-h-96 overflow-auto">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-white text-xs text-neutral-500">
@@ -112,7 +120,7 @@ export function QcCoverageView({ data }: { data: QcCoverageBoth }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
-                    {c.missing.map((m) => (
+                    {c.missing.slice(0, 100).map((m) => (
                       <tr key={`${m.branch}|${m.wip}`}>
                         <td className="px-4 py-1.5 font-mono tabular-nums">{m.wip}</td>
                         <td className="px-2 py-1.5">{m.branch}</td>
@@ -129,5 +137,32 @@ export function QcCoverageView({ data }: { data: QcCoverageBoth }) {
         </>
       )}
     </div>
+  );
+}
+
+/** The vehicles without a QC, all of them, in an Excel file. */
+function ExportMissing({ c }: { c: QcCoverage }) {
+  const [busy, setBusy] = useState(false);
+  async function run(e: React.MouseEvent) {
+    e.preventDefault(); // inside <summary>: do not open / close the list
+    setBusy(true);
+    try {
+      const from = c.source === "queue" ? "Customer Queue" : "Open WIPs";
+      await downloadXlsx(`Vehicles without QC - ${from} ${new Date().toISOString().slice(0, 10)}.xlsx`, "Without QC", [
+        { header: "WIP", value: (m: CoverageMissing) => m.wip, width: 12 },
+        { header: "Branch", value: (m) => m.branch, width: 20 },
+        { header: c.source === "queue" ? "Completed" : "Received", value: (m) => m.day, width: 13 },
+        { header: "Advisor", value: (m) => m.who ?? "", width: 28 },
+        ...(c.source === "wips" ? [{ header: "Model", value: (m: CoverageMissing) => m.model ?? "", width: 24 }] : []),
+      ], c.missing);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" disabled={busy} onClick={(e) => void run(e)} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 shadow-sm hover:bg-neutral-50 disabled:opacity-50">
+      <Glyph name="download" />
+      {busy ? "Preparing…" : "Export (Excel)"}
+    </button>
   );
 }

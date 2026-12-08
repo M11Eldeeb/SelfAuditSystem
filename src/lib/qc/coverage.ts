@@ -23,7 +23,7 @@ export type QcCoverage = {
   branches: CoverageGroup[];
   /** WIPs: by sale type (Retail, Warranty, Insurance ...). */
   saleTypes: CoverageGroup[];
-  /** The latest vehicles without a QC (up to 100). */
+  /** The vehicles without a QC, latest first (the page shows 100, the Excel file all). */
   missing: CoverageMissing[];
   /** Branches with vehicles in the period but no QC at all yet: not counted. */
   noQcBranches: string[];
@@ -147,7 +147,7 @@ export async function getQcCoverage(user: CurrentUser, opts: { range: QcRangeKey
     missing: all
       .filter((v) => !checked.has(v.key))
       .sort((a, b) => b.day.localeCompare(a.day))
-      .slice(0, 100)
+      .slice(0, 5000)
       .map((v) => ({ wip: v.wip, branch: branchName.get(v.branchId ?? "") ?? "—", day: v.day, who: v.who, model: v.model })),
   };
 }
