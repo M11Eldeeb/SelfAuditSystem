@@ -34,3 +34,46 @@ export function matchesModel(name: string, query: string): boolean {
   if (!q) return true;
   return searchKey(name).includes(q);
 }
+
+/** The model families, in the order they are shown; a model can be in two ("MG RX5 / MG HS 2.0T" is in both). */
+const FAMILIES: { name: string; test: RegExp }[] = [
+  { name: "MG ZS", test: /\bZS\b/i },
+  { name: "MG3", test: /\bMG\s?3\b/i },
+  { name: "MG5", test: /\bMG\s?5\b/i },
+  { name: "MG6", test: /\bMG\s?6\b/i },
+  { name: "MG GT", test: /\bGT\b/i },
+  { name: "MG One", test: /\bONE\b/i },
+  { name: "MG7", test: /\bMG\s?7\b/i },
+  { name: "MG8", test: /\bMG\s?8\b/i },
+  { name: "MG RX5", test: /\bRX\s?5\b/i },
+  { name: "MG HS", test: /\bHS\b/i },
+  { name: "MG Whale", test: /\bWHALE\b/i },
+  { name: "MG RX8", test: /\bRX\s?8\b/i },
+  { name: "MG RX9", test: /\bRX\s?9\b/i },
+  { name: "MG T60", test: /\bT\s?60\b/i },
+];
+
+/** The families of a model; a name none matches is its own family (its first two words). */
+export function familiesOf(name: string): string[] {
+  const f = FAMILIES.filter((x) => x.test.test(name)).map((x) => x.name);
+  return f.length ? f : [name.split(/\s+/).slice(0, 2).join(" ")];
+}
+
+/** Every family with its models, in the families' order (new ones last). */
+export function groupByFamily<T extends { name: string }>(models: T[]): { family: string; models: T[] }[] {
+  const order = FAMILIES.map((f) => f.name);
+  const m = new Map<string, T[]>();
+  for (const x of models) for (const f of familiesOf(x.name)) m.set(f, [...(m.get(f) ?? []), x]);
+  return [...m.entries()]
+    .sort((a, b) => (order.indexOf(a[0]) + 1 || 999) - (order.indexOf(b[0]) + 1 || 999) || a[0].localeCompare(b[0]))
+    .map(([family, models]) => ({ family, models }));
+}
+
+/** A model's name inside its family: "MG ZS MCE 1.5" in MG ZS -> "MCE 1.5"; "MG RX5 / MG HS 2.0T AWD" -> "RX5 / HS 2.0T AWD". */
+export function versionLabel(name: string, family: string): string {
+  const core = family.replace(/^MG\s?/i, "");
+  const rest = name.replace(/\bMG\s?/gi, "").trim();
+  if (rest.includes("/")) return rest;
+  const v = rest.replace(new RegExp(`^${core.replace(/\s/g, "\\s?")}\\b`, "i"), "").trim();
+  return v || "Standard";
+}
