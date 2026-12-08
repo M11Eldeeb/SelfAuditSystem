@@ -50,6 +50,7 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/vor-parts", label: "VOR Part Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
+  { href: "/admin/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
   { href: "/admin/card-reader", label: "Card Reader" },
   { href: "/admin/quality-control", label: "Quality Control" },
@@ -63,6 +64,7 @@ const MANAGER_LINKS: NavLink[] = [
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/vor-parts", label: "VOR Part Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
+  { href: "/admin/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
 ];
 
@@ -72,6 +74,7 @@ const NATIONAL_LINKS: NavLink[] = [
   { href: "/admin/msi", label: "Major Service Indicators" },
   { href: "/admin/query", label: "Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
+  { href: "/admin/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
   { href: "/admin/documents", label: "Warranty and Technical Documents" },
@@ -181,6 +184,7 @@ const BRANCH_ADMIN_LINKS: NavLink[] = [
   { href: "/audit/complaints", label: "Complaints" },
   { href: "/audit/vor-parts", label: "VOR Part Query" },
   { href: "/audit/open-wips", label: "Open WIPs" },
+  { href: "/audit/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/audit/courtesy-cars", label: "Courtesy Cars" },
   { href: "/audit/quality-control", label: "Quality Control" },
   { href: "/audit/feedback", label: "Feedback", bottom: true },
@@ -194,6 +198,7 @@ const SERVICE_MANAGER_LINKS: NavLink[] = [
   { href: "/audit/complaints", label: "Complaints" },
   { href: "/audit/vor-parts", label: "VOR Part Query" },
   { href: "/audit/open-wips", label: "Open WIPs" },
+  { href: "/audit/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/audit/courtesy-cars", label: "Courtesy Cars" },
   { href: "/audit/feedback", label: "Feedback", bottom: true },
 ];
@@ -245,6 +250,7 @@ const ADVISOR_LINKS: NavLink[] = [
   { href: "/advisor/complaints", label: "Complaints" },
   { href: "/advisor/vor-parts", label: "VOR Part Query" },
   { href: "/advisor/open-wips", label: "Open WIPs" },
+  { href: "/advisor/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/advisor/courtesy-cars", label: "Courtesy Cars" },
   { href: "/advisor/card-reader", label: "Card Reader" },
 ];

@@ -16,7 +16,7 @@ export default async function TechnicianLayout({ children }: { children: ReactNo
   const t = techT(lang);
   return (
     <div className="app-shell-bg flex min-h-screen flex-col">
-      <NavBar user={user} notifications={notifications} links={[{ href: "/technician", label: t.myClaims }, { href: "/technician/new", label: t.newClaim }, { href: "/technician/add-evidence", label: t.addEvidence }, { href: "/technician/warranty-check", label: lang === "ar" ? "فحص الضمان" : "Warranty check" }, feedback, ...(user.role !== "technician" ? [{ href: homePathFor(user.role), label: "Back to my portal", bottom: true }] : [])]} />
+      <NavBar user={user} notifications={notifications} links={[{ href: "/technician", label: t.myClaims }, { href: "/technician/new", label: t.newClaim }, { href: "/technician/add-evidence", label: t.addEvidence }, { href: "/technician/warranty-check", label: lang === "ar" ? "فحص الضمان" : "Warranty check" }, { href: "/technician/maintenance-schedule", label: lang === "ar" ? "جدول الصيانة ومواصفات الزيوت" : "Maintenance Schedule and Oil Specification" }, feedback, ...(user.role !== "technician" ? [{ href: homePathFor(user.role), label: "Back to my portal", bottom: true }] : [])]} />
       <main dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} className="mx-auto w-full max-w-2xl flex-1 space-y-4 px-4 py-6">
         <div className="flex justify-end">
           <LangSwitch lang={lang} />
