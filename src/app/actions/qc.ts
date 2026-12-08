@@ -1,5 +1,6 @@
 "use server";
 
+import { recordQcFindings } from "@/lib/qc/findings";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
@@ -353,6 +354,8 @@ export async function submitQc(input: QcNewInput): Promise<{ id?: string; error?
       sheetCheck.sheet
     );
     if (testError || !test) return { id: check.id, error: testError?.message ?? "Could not save the test." };
+    // The "Repair / Replace" items go to the WIP's service advisor, to agree with the customer.
+    await recordQcFindings(check.id, sheetCheck.sheet);
     if (files.length) await admin.from("self_audit_qc_files").insert(files.map((f) => ({ check_id: check.id, test_id: test.id, drive_file_id: f.id, file_name: f.name.slice(0, 300), mime_type: f.mimeType, size_bytes: f.size, uploaded_by: user.id })));
     revalidateAll();
     if (input.draftId) await dropDraft({ id: input.draftId, branchId: branch.id });
@@ -388,6 +391,7 @@ export async function retestQc(checkId: string, input: QcResultInput): Promise<{
     const folder = input.driveFileIds.length ? (check.drive_folder_id ?? (await qcFolder(branch, check.wip_no))) : null;
     const files = folder ? await verifiedFiles(folder, input.driveFileIds) : [];
     if (files.length) await admin.from("self_audit_qc_files").insert(files.map((f) => ({ check_id: check.id, test_id: test.id, drive_file_id: f.id, file_name: f.name.slice(0, 300), mime_type: f.mimeType, size_bytes: f.size, uploaded_by: user.id })));
+    await recordQcFindings(check.id, sheetCheck.sheet);
     await dropDraft({ checkId: check.id });
     revalidateAll();
     return {};

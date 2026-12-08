@@ -25,6 +25,7 @@ import { PriorApprovalsSection, PriorApprovalsSkeleton } from "@/components/dash
 import { SectionErrorBoundary } from "@/components/dashboard/error-boundary";
 import { Reveal } from "@/components/dashboard/motion";
 import { QualitySection } from "@/components/dashboard/sections/quality";
+import type { QcCoverageBoth } from "@/components/qc/qc-coverage";
 import type { QcAnalysis } from "@/lib/qc/server";
 import { DEFAULT_QC_RANGE, QC_RANGES, type QcRangeKey } from "@/lib/qc/range";
 import { CarLoaderCard, CarProgress } from "@/components/spinner";
@@ -87,6 +88,7 @@ export function KpiDashboard({
   trends,
   forecast,
   quality,
+  qcCoverage,
   qcRange = DEFAULT_QC_RANGE,
   qualityRecordsHref,
   support,
@@ -116,6 +118,8 @@ export function KpiDashboard({
   forecast?: Promise<SettlementForecast>;
   /** Quality control KPIs (Quality Dashboard tab), streamed in; absent where this user may not see QCs (no tab then). */
   quality?: Promise<QcAnalysis>;
+  /** QC coverage (vehicles with a QC vs throughput), shown on the Quality tab. */
+  qcCoverage?: Promise<QcCoverageBoth>;
   /** The period of the Quality Dashboard tab (counted on the day the QC form was submitted); the tab has its own buttons, not the repair-end months. */
   qcRange?: QcRangeKey;
   /** Where "QC records" goes from the Quality Dashboard tab. */
@@ -410,7 +414,7 @@ export function KpiDashboard({
           {tab === "quality" && quality && (
             <SectionErrorBoundary onRetry={() => startTransition(() => router.refresh())}>
               <Suspense fallback={<CarLoaderCard label="Loading quality control…" />}>
-                <QualitySection quality={quality} recordsHref={qualityRecordsHref ?? "#"} showBranches={isOfficer} />
+                <QualitySection quality={quality} coverage={qcCoverage} recordsHref={qualityRecordsHref ?? "#"} showBranches={isOfficer} />
               </Suspense>
             </SectionErrorBoundary>
           )}

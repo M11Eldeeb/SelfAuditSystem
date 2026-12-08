@@ -4,10 +4,12 @@ import { use } from "react";
 import Link from "next/link";
 import type { QcAnalysis } from "@/lib/qc/server";
 import { QcAnalysisView, qcPeriodLabel } from "@/components/qc/qc-analysis";
+import { QcCoverageView, type QcCoverageBoth } from "@/components/qc/qc-coverage";
 
 /** Quality Dashboard tab: the quality control KPIs for the period picked (1 week ... All time, by the QC form submission date) and the dashboard's branches. */
-export function QualitySection({ quality, recordsHref, showBranches }: { quality: Promise<QcAnalysis>; recordsHref: string; showBranches: boolean }) {
+export function QualitySection({ quality, coverage, recordsHref, showBranches }: { quality: Promise<QcAnalysis>; coverage?: Promise<QcCoverageBoth>; recordsHref: string; showBranches: boolean }) {
   const a = use(quality);
+  const c = coverage ? use(coverage) : null;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -16,6 +18,7 @@ export function QualitySection({ quality, recordsHref, showBranches }: { quality
           QC records ›
         </Link>
       </div>
+      {c && <QcCoverageView data={c} />}
       <QcAnalysisView a={a} showBranches={showBranches} recordsHref={recordsHref} />
     </div>
   );

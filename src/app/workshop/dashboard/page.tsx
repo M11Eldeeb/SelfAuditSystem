@@ -1,3 +1,4 @@
+import { getQcCoverageBoth } from "@/lib/qc/coverage";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,6 +26,7 @@ export default async function WorkshopDashboardPage({ searchParams }: { searchPa
   const scopeBranches = branch ? [branch] : [];
 
   const quality = getQcAnalysis(user, { range: qcRange });
+  const qcCoverage = getQcCoverageBoth(user, { range: qcRange });
   quality.catch(() => {});
   const support = getSupportLeadTimes(scopeBranches.map((b) => b.id), from, to);
   support.catch(() => {});
@@ -44,6 +46,7 @@ export default async function WorkshopDashboardPage({ searchParams }: { searchPa
         scopeBranches={scopeBranches}
         rangeClamped={clamped}
         quality={quality}
+        qcCoverage={qcCoverage}
         qcRange={qcRange}
         qualityRecordsHref="/workshop/quality-control"
         support={support}

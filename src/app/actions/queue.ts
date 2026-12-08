@@ -11,6 +11,7 @@ import { forget, keepFor } from "@/lib/queue/short-cache";
 import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
 import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
+import { vehicleFindings, type QcFinding } from "@/lib/qc/findings";
 import { ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 import { sendMail } from "@/lib/gmail";
@@ -475,6 +476,18 @@ export async function takeBack(ticketId: string): Promise<{ error?: string }> {
 }
 
 /** The customer's open WIPs at the branch now (the DMS report of today), for the advisor serving them. */
+/**
+ * The QC items still open for this customer's vehicles (waiting for an answer, or "comes later"): found through the ticket's
+ * WIP numbers and the customer's open WIPs / vehicles.
+ */
+export async function ticketQcFindings(ticketId: string): Promise<QcFinding[]> {
+  const tk = await ticketFor(await access(), ticketId);
+  if (!tk) return [];
+  const wips = [tk.wip_number, ...(tk.open_wips ?? []).map((w) => w.wip)];
+  const open = await customerOpenWips(tk.branch_id, tk.mobile, { wips }).catch(() => [] as OpenWip[]);
+  return vehicleFindings(tk.branch_id, [...wips, ...open.map((w) => w.wip)], open.map((w) => w.vin));
+}
+
 export async function ticketOpenWips(ticketId: string): Promise<OpenWip[]> {
   const tk = await ticketFor(await access(), ticketId);
   if (!tk) return [];

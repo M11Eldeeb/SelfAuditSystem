@@ -1,3 +1,4 @@
+import { getQcCoverageBoth } from "@/lib/qc/coverage";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/dashboard/kpis";
 import { getCachedClaimSide, getCachedForecast, getCachedTrends } from "@/lib/dashboard/cache";
@@ -76,6 +77,7 @@ export default async function AdminDashboardPage({
               : undefined;
   // Quality control is not part of the manager's view.
   const quality = manager ? undefined : getQcAnalysis(user, { range: qcRange, branchIds: selectedBranchIds.size ? scopeBranches.map((b) => b.id) : undefined });
+  const qcCoverage = manager ? undefined : getQcCoverageBoth(user, { range: qcRange, branchIds: selectedBranchIds.size ? scopeBranches.map((b) => b.id) : undefined });
   quality?.catch(() => {});
   const data = await getDashboardData(supabase, { branches: scopeBranches, from, to }, claimSide);
 
@@ -101,6 +103,7 @@ export default async function AdminDashboardPage({
         prior={prior}
         sheetsNotice={sheetsNotice}
         quality={quality}
+        qcCoverage={qcCoverage}
         qcRange={qcRange}
         qualityRecordsHref="/admin/quality-control"
         manager={manager}

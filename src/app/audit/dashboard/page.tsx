@@ -1,3 +1,4 @@
+import { getQcCoverageBoth } from "@/lib/qc/coverage";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/dashboard/kpis";
@@ -45,6 +46,7 @@ export default async function BranchDashboardPage({
   rejected?.catch(() => {});
   // Quality control: the branch admin and the service manager (his own branch).
   const quality = getQcAnalysis(user, { range: qcRange });
+  const qcCoverage = getQcCoverageBoth(user, { range: qcRange });
   quality?.catch(() => {});
   const data = await getDashboardData(supabase, { branches: scopeBranches, from, to }, getCachedClaimSide(scopeBranches, from, to));
 
@@ -62,6 +64,7 @@ export default async function BranchDashboardPage({
         scopeBranches={scopeBranches}
         rangeClamped={clamped}
         quality={quality}
+        qcCoverage={qcCoverage}
         qcRange={qcRange}
         qualityRecordsHref="/audit/quality-control"
         support={support}

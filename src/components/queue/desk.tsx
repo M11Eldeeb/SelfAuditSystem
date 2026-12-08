@@ -18,6 +18,7 @@ import {
   takeBack,
   ticketAppointment,
   ticketOpenWips,
+  ticketQcFindings,
   transferToAdvisor,
   transferToManager,
   type DeskAdvisor,
@@ -27,6 +28,8 @@ import {
   type TicketAppointment,
 } from "@/app/actions/queue";
 import type { OpenWip } from "@/lib/queue/open-wips";
+import { answerQcFinding } from "@/app/actions/qc-findings";
+import { FINDING_STATUS_LABEL, type FindingStatus, type QcFinding } from "@/lib/qc/finding-labels";
 import { MODE_LABEL, callOrder, lateMinutes, minutesSince, serviceText, type QueueTicket } from "@/lib/queue/core";
 import { usePolling } from "./alerts";
 import { receivingText } from "@/lib/queue/hours";
@@ -626,6 +629,7 @@ function Session({
       )}
       {tk.appointment_id && <AppointmentCard key={tk.appointment_id} tk={tk} />}
       {((tk.open_wips?.length ?? 0) > 0 || tk.wip_number) && <OpenWipsCard key={`w-${tk.id}`} tk={tk} />}
+      {tk.service_mode !== "spare_parts" && <QcFindingsCard key={`qc-${tk.id}`} tk={tk} />}
       <CustomerAdded tk={tk} />
       <label className="mb-5 block">
         <span className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-800">
@@ -786,6 +790,66 @@ function TransferDialog({ tk, team, busy, onCancel, onManager, onAdvisor }: { tk
 const day = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null);
 
 /** The customer's open WIPs at the branch (today's DMS report), with their advisor: read once, when the customer is called. */
+const FINDING_ANSWERS: { status: FindingStatus; label: string; cls: string }[] = [
+  { status: "approved", label: "✓ Approved", cls: "bg-emerald-600 text-white hover:bg-emerald-700" },
+  { status: "rejected", label: "✕ Rejected", cls: "bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50" },
+  { status: "later", label: "Comes later", cls: "bg-white text-neutral-800 ring-1 ring-neutral-300 hover:bg-neutral-50" },
+];
+
+/** The items an earlier QC found need repair / replace on this customer's vehicle and the customer has not agreed yet. */
+function QcFindingsCard({ tk }: { tk: QueueTicket }) {
+  const [list, setList] = useState<QcFinding[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    ticketQcFindings(tk.id).then(
+      (l) => live && setList(l),
+      () => live && setList([])
+    );
+    return () => {
+      live = false;
+    };
+  }, [tk.id]);
+  if (!list?.length) return null;
+  async function answer(f: QcFinding, status: FindingStatus) {
+    setBusy(f.id);
+    setError(null);
+    const r = await answerQcFinding(f.id, status);
+    setBusy(null);
+    if (r.error) return setError(r.error);
+    setList((l) => (l ?? []).map((x) => (x.id === f.id ? { ...x, status } : x)).filter((x) => x.status === "pending" || x.status === "later" || x.id === f.id));
+  }
+  return (
+    <div className="mb-5 overflow-hidden rounded-2xl ring-1 ring-amber-300">
+      <div className="bg-amber-100 px-4 py-2.5 text-sm font-semibold text-amber-900">🔧 QC found items to repair / replace on this vehicle</div>
+      {error && <p className="bg-red-50 px-4 py-2 text-sm font-semibold text-red-700">{error}</p>}
+      <div className="divide-y divide-amber-100 bg-white">
+        {list.map((f) => (
+          <div key={f.id} className="space-y-1.5 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-semibold text-neutral-900">{f.item}</span>
+              <span className="text-xs text-neutral-500">
+                WIP {f.wip ?? "—"}
+                {f.model ? ` · ${f.model}` : ""} · {new Date(f.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "Asia/Riyadh" })}
+              </span>
+            </div>
+            {f.note && <p className="text-xs text-neutral-600">{f.note}</p>}
+            <p className={`text-xs font-semibold ${f.status === "later" ? "text-sky-700" : f.status === "approved" ? "text-emerald-700" : f.status === "rejected" ? "text-red-700" : "text-amber-800"}`}>{FINDING_STATUS_LABEL[f.status]}{f.statusBy && f.status !== "pending" ? ` · ${f.statusBy}` : ""}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {FINDING_ANSWERS.filter((a) => a.status !== f.status).map((a) => (
+                <button key={a.status} type="button" disabled={busy === f.id} onClick={() => void answer(f, a.status)} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${a.cls}`}>
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function OpenWipsCard({ tk }: { tk: QueueTicket }) {
   const [state, setState] = useState<{ list: OpenWip[]; failed?: boolean } | null>(null);
   const [again, setAgain] = useState(0);

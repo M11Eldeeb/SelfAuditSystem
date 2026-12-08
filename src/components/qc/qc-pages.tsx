@@ -8,6 +8,8 @@ import { QcAnalysisView, QcRangePills, qcPeriodLabel } from "./qc-analysis";
 import { canCommentOnQc, listQcComments, qcExportMarks, type QcExportMark } from "@/lib/qc/supervisor";
 import { QcComments } from "./qc-comments";
 import { ExportedPill, QcExportButton } from "./qc-export";
+import { getQcCoverageBoth } from "@/lib/qc/coverage";
+import { QcCoverageView } from "./qc-coverage";
 
 const exportedTitle = (m: QcExportMark) =>
   `${m.format === "pdf" ? "PDF" : "Excel"} by ${m.by ?? "—"}, ${new Date(m.at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })}`;
@@ -111,13 +113,14 @@ export async function QcAnalysisPage({ user, base, params, newHref }: { user: Cu
   const range = parseQcRange(params.qc);
   const all = !qcBranchScope(user);
   const branchId = all && params.branch && UUID.test(params.branch) ? params.branch : undefined;
-  const [a, branches] = await Promise.all([getQcAnalysis(user, { range, branchId }), all ? allBranches() : Promise.resolve(undefined)]);
+  const [a, branches, coverage] = await Promise.all([getQcAnalysis(user, { range, branchId }), all ? allBranches() : Promise.resolve(undefined), getQcCoverageBoth(user, { range, branchId })]);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold tracking-tight text-neutral-900">Quality Control</h1>
       <QcTabs base={base} active="analysis" newHref={newHref} />
       <QcRangePills action={`${base}/analysis`} range={range} branches={branches} branchId={branchId} />
       <p className="text-sm text-neutral-500">Quality control checks by the day the QC form was submitted: {qcPeriodLabel(a)}.</p>
+      <QcCoverageView data={coverage} />
       <QcAnalysisView a={a} showBranches={all && !branchId} recordsHref={base} />
     </div>
   );

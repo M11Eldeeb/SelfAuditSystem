@@ -62,11 +62,32 @@ export async function saveOpenWips(rows: ParsedWip[], source: "sheet" | "upload"
   const { error: dailyError } = await admin.from("self_audit_open_wip_daily").insert([...counts.values()]);
   if (dailyError) return { error: dailyError.message };
 
+  await keepWipHistory(full, gone, today);
+
   const opened = rows.filter((r) => !prev.has(r.key)).length;
   await admin.from("self_audit_open_wip_imports").insert({ source, file_name: fileName, rows: rows.length, opened: prev.size ? opened : 0, closed: gone.length, imported_by_name: byName });
   // QCs saved before their WIP was in this report get its VIN now.
   await fillMissingQcVins();
   return { rows: rows.length, opened: prev.size ? opened : 0, closed: gone.length };
+}
+
+/**
+ * Every WIP the report has shown, kept after it leaves (migration 0221): the QC coverage counts the vehicles through the
+ * workshop from it. A failure here never stops the import.
+ */
+async function keepWipHistory(rows: { key: string; dealer_code: string; branch_id: string | null; wip_no: string; dept?: string | null; sale_type?: string | null; received?: string | null; model?: string | null; vin?: string | null; operator?: string | null; first_seen: string }[], gone: string[], today: string) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const history = () => (createAdminClient() as any).from("self_audit_wip_history");
+  try {
+    const list = rows.map((r) => ({ key: r.key, dealer_code: r.dealer_code, branch_id: r.branch_id, wip_no: r.wip_no, dept: r.dept ?? null, sale_type: r.sale_type ?? null, received: r.received ?? null, model: r.model ?? null, vin: r.vin ?? null, operator: r.operator ?? null, first_seen: r.first_seen, last_seen: today, closed_on: null }));
+    for (let i = 0; i < list.length; i += 500) {
+      const { error } = await history().upsert(list.slice(i, i + 500), { onConflict: "key" });
+      if (error) return;
+    }
+    for (let i = 0; i < gone.length; i += 200) await history().update({ closed_on: today }).in("key", gone.slice(i, i + 200)).is("closed_on", null);
+  } catch {
+    // the table is not there yet (before migration 0221)
+  }
 }
 
 /** Earlier days from the sheet's own "Daily History" (never over a day the portal counted itself). */
