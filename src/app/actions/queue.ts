@@ -20,6 +20,8 @@ import { receptionManagerEmails } from "@/lib/courtesy/fleet-server";
 
 type Kind = "service" | "parts";
 const DAY_MS = 24 * 3600_000;
+// Completing without the WIP (added later on the desk) started on this day; older tickets without one are not asked for it.
+const WIP_LATER_FROM = "2026-12-08T00:00:00+03:00";
 
 async function access(): Promise<QueueAccess> {
   const a = await getQueueAccess();
@@ -109,7 +111,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
             .eq("status", "completed")
             .neq("service_mode", "spare_parts")
             .is("wip_number", null)
-            .gte("closed_at", new Date(Date.now() - 14 * DAY_MS).toISOString())
+            .gte("closed_at", new Date(Math.max(Date.now() - 14 * DAY_MS, Date.parse(WIP_LATER_FROM))).toISOString())
             .order("closed_at", { ascending: false })
             .limit(200);
           if (error) throw new Error(error.message);
