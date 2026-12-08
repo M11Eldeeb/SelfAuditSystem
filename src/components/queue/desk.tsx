@@ -15,6 +15,7 @@ import {
   returnToQueue,
   saveTicketNotes,
   serveTicket,
+  setTicketWip,
   takeBack,
   ticketAppointment,
   ticketOpenWips,
@@ -303,6 +304,23 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                     </li>
                   );
                 })}
+              </ul>
+            </div>
+          )}
+
+          {(board.wipPending ?? []).length > 0 && (
+            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-200">
+              <h2 className="mb-1 flex items-center justify-between text-sm font-semibold text-neutral-900">
+                <span>
+                  📝 WIP number to add <span className="font-normal text-neutral-500" dir="rtl">· رقم أمر العمل مطلوب</span>
+                </span>
+                <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs text-orange-800">{board.wipPending.length}</span>
+              </h2>
+              <p className="mb-3 text-xs text-neutral-500">Completed without the WIP number. Add it once the job card is opened in the system.</p>
+              <ul className="space-y-2">
+                {board.wipPending.map((tk) => (
+                  <WipPendingRow key={tk.id} tk={tk} manager={manager} busy={busy === tk.id} canEdit={manager ? board.canManage : true} onSave={(wip) => run(tk.id, () => setTicketWip(tk.id, wip), `WIP ${wip} added to ${tk.ticket_number}.`)} />
+                ))}
               </ul>
             </div>
           )}
@@ -1043,7 +1061,8 @@ function Info({ label, value, ltr, href }: { label: string; value: string; ltr?:
 
 function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: QueueTicket; parts: boolean; lounge?: boolean; onCancel: () => void; onDone: (wip: string) => void }) {
   const [wip, setWip] = useState(tk.wip_number ?? "");
-  const wipOk = parts || /^\d{5}$/.test(wip.trim());
+  // The WIP may be added later (the job card is not opened yet); when typed it has 5 digits.
+  const wipOk = parts || !wip.trim() || /^\d{5}$/.test(wip.trim());
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
@@ -1053,7 +1072,7 @@ function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: Q
           <p className="mt-1 text-sm text-neutral-500">Mark this parts request as done.</p>
         ) : (
           <>
-            <p className="mt-1 text-sm text-neutral-500">The WIP number of this job (required, 5 digits).</p>
+            <p className="mt-1 text-sm text-neutral-500">The WIP number of this job (5 digits). No job card yet? Leave it empty and add it later from &quot;WIP number to add&quot; on your desk.</p>
             <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP number" className="mt-3 h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" autoFocus />
           </>
         )}
@@ -1067,5 +1086,40 @@ function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: Q
         </div>
       </div>
     </div>
+  );
+}
+
+/** A customer completed without the WIP number: type it once the job card is opened. */
+function WipPendingRow({ tk, manager, busy, canEdit, onSave }: { tk: QueueTicket; manager: boolean; busy: boolean; canEdit: boolean; onSave: (wip: string) => void }) {
+  const [wip, setWip] = useState("");
+  const ok = /^\d{5}$/.test(wip);
+  return (
+    <li className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-50/60 p-3 ring-1 ring-orange-200">
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="truncate font-semibold text-neutral-900">
+          {tk.ticket_number} · {tk.customer_name}
+        </div>
+        <div className="text-xs text-neutral-500">
+          {serviceText(tk, "en")}
+          {tk.mobile && <span dir="ltr"> · {tk.mobile}</span>}
+          {manager && tk.advisor_name && ` · ${tk.advisor_name}`}
+          {tk.closed_at && ` · completed ${new Date(tk.closed_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Riyadh" })}`}
+        </div>
+      </div>
+      {canEdit && (
+        <form
+          className="flex shrink-0 items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ok) onSave(wip);
+          }}
+        >
+          <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP" className="h-9 w-24 rounded-lg border border-neutral-200 bg-white px-2 text-sm outline-none focus:border-brand" />
+          <button type="submit" disabled={!ok || busy} className="h-9 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40">
+            Save
+          </button>
+        </form>
+      )}
+    </li>
   );
 }

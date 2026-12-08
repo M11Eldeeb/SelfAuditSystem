@@ -56,6 +56,8 @@ export type DeskBoard = {
   held: QueueTicket[];
   /** Finished with the advisor and waiting in the lounge for the car: the advisor's own; the manager every one. */
   lounge: QueueTicket[];
+  /** Service customers completed without the WIP number (last 14 days) - the advisor adds it once the job card is opened. */
+  wipPending: QueueTicket[];
   advisors: DeskAdvisor[];
   settings: QueueSettings;
   servedToday: number;
@@ -74,7 +76,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
   const parts = (q: ReturnType<ReturnType<typeof admin.from>["select"]>) => (kind === "parts" ? q.eq("service_mode", "spare_parts") : q.neq("service_mode", "spare_parts"));
   const today = startOfSaudiDay();
   // Every desk asks every few seconds: one read for all its lists; today's counts are kept for some seconds.
-  const [lists, done, settings, team, skipped] = await Promise.all([
+  const [lists, done, settings, team, skipped, noWip] = await Promise.all([
     parts(admin.from("self_audit_queue_tickets").select("*").eq("branch_id", branchId))
       .or(`status.in.(waiting,called,in_service),and(status.eq.held,held_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}"),and(status.eq.no_show,queue_entry_at.gte."${today}"),and(status.eq.completed,lounge_at.gte."${new Date(Date.now() - DAY_MS).toISOString()}",lounge_left_at.is.null)`)
       .order("queue_entry_at", { ascending: true }),
@@ -98,6 +100,22 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
           return data ?? [];
         }).catch(() => [])
       : Promise.resolve([]),
+    kind === "service"
+      ? keepFor(`queue-no-wip:${branchId}`, 10_000, async () => {
+          const { data, error } = await admin
+            .from("self_audit_queue_tickets")
+            .select("*")
+            .eq("branch_id", branchId)
+            .eq("status", "completed")
+            .neq("service_mode", "spare_parts")
+            .is("wip_number", null)
+            .gte("closed_at", new Date(Date.now() - 14 * DAY_MS).toISOString())
+            .order("closed_at", { ascending: false })
+            .limit(200);
+          if (error) throw new Error(error.message);
+          return (data ?? []) as QueueTicket[];
+        }).catch(() => [] as QueueTicket[])
+      : Promise.resolve([] as QueueTicket[]),
   ]);
   if (lists.error) return { error: "The queue could not be read - trying again." };
   const all = (lists.data ?? []) as QueueTicket[];
@@ -118,6 +136,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     noShows,
     held,
     lounge,
+    wipPending: noWip.filter((tk) => a.role === "manager" || tk.advisor_id === a.user.id),
     advisors: team.map((m) => ({ ...m, quickToday: quick[m.id] ?? 0 })),
     settings,
     servedToday: served,
@@ -269,9 +288,25 @@ export async function completeTicket(ticketId: string, wipNumber: string, lounge
   // A service customer is completed only with the WIP number of the job (the spare parts desk has none).
   const tk = await ticketFor(a, ticketId);
   if (!tk) return { error: "Ticket not found." };
-  if (kindOf(tk) !== "parts" && !/^\d{5}$/.test(wip)) return { error: "Enter the WIP number (5 digits) to complete. · أدخل رقم أمر العمل (5 أرقام)." };
+  // The WIP may come later (the job card is not opened yet): the ticket then waits on the desk under "WIP number to add".
+  if (kindOf(tk) !== "parts" && wip && !/^\d{5}$/.test(wip)) return { error: "The WIP number has 5 digits. · رقم أمر العمل 5 أرقام." };
   const now = new Date().toISOString();
   return update(a, ticketId, ["called", "in_service"], { status: "completed", closed_at: now, ...(lounge ? { lounge_at: now } : {}), ...(wip ? { wip_number: wip } : {}) });
+}
+
+/** The WIP number of a service customer completed without it, once the job card is opened. Their advisor or a manager. */
+export async function setTicketWip(ticketId: string, wipNumber: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const wip = String(wipNumber ?? "").trim();
+  if (!/^\d{5}$/.test(wip)) return { error: "The WIP number has 5 digits. · رقم أمر العمل 5 أرقام." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk || tk.status !== "completed" || kindOf(tk) === "parts") return { error: "Ticket not found." };
+  if (a.role !== "manager" && tk.advisor_id !== a.user.id) return { error: "Only the customer's advisor or the manager does this." };
+  const { error } = await createAdminClient().from("self_audit_queue_tickets").update({ wip_number: wip }).eq("id", ticketId).is("wip_number", null);
+  if (error) return { error: error.message };
+  forget(`queue-no-wip:${tk.branch_id}`);
+  return {};
 }
 
 /** The lounge customer's car is handed over (or they left): off the lounge list. Their advisor or a manager. */
