@@ -1,7 +1,7 @@
 // A saved (not submitted) new QC: what it keeps, and what is still missing before it can be submitted. Shared by the
 // browser and the server.
 
-import { QC_PURPOSE_GROUPS, QC_REPAIR_TYPES, rcaMissing, type QcRca, type QcTechnician } from "./constants";
+import { QC_REPAIR_TYPES, rcaMissing, type QcRca, type QcTechnician } from "./constants";
 import { sectionsFor, unanswered, type Checklist } from "./checklist";
 
 /** A file already uploaded, as a draft keeps it. */
@@ -21,7 +21,6 @@ export function newDraftMissing(d: NewQcDraftData): string | null {
   if (digits(d.wip).length !== 5) return "WIP number";
   if (!digits(d.odometerIn)) return "Odometer in";
   if (!d.model) return "Vehicle model";
-  if (!QC_PURPOSE_GROUPS.some((g) => g.key === d.group)) return "Purpose of the QC test";
   if (!d.technicians?.length) return "Technician";
   if (!d.teamLeader?.trim()) return "Team leader";
   if (!QC_REPAIR_TYPES.some((r) => r.key === d.repairType)) return "Repair type";

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addQcTechnician, discardQcUpload, lookupQcWip, prepareQcUpload, retestQc, saveQcDraft, submitQc, type QcFormOptions, type QcWipInfo } from "@/app/actions/qc";
-import { ASSIGNEE_ROLE_LABEL, QC_MAX_FILES, QC_PURPOSE_GROUPS, QC_REPAIR_TYPES, emptyRca, purposeLabel, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
+import { ASSIGNEE_ROLE_LABEL, QC_MAX_FILES, QC_REPAIR_TYPES, emptyRca, purposeLabel, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
 import { emptyChecklist, sectionsFor, unanswered, type Checklist } from "@/lib/qc/checklist";
 import type { NewQcDraftData, SavedFile } from "@/lib/qc/drafts";
@@ -491,7 +491,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
   const [vin, setVin] = useState(d.vin ?? "");
   const [info, setInfo] = useState<QcWipInfo | null>(null);
   const [odometerIn, setOdometerIn] = useState(d.odometerIn ?? "");
-  const [group, setGroup] = useState<string>(d.group ?? "");
+  const group = "quality_control";
   const [technicians, setTechnicians] = useState<QcTechnician[]>(d.technicians ?? []);
   const [teamLeader, setTeamLeader] = useState(d.teamLeader ?? "");
   const [model, setModel] = useState(d.model ?? "");
@@ -527,7 +527,8 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
     router.push("/qc");
     router.refresh();
   }
-  const purpose = group;
+  // No longer asked on the form: a QC is always Quality Control.
+  const purpose = "quality_control";
 
   const [dupOpen, setDupOpen] = useState(false);
 
@@ -609,11 +610,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
         </div>
       </Section>
 
-      <Section n={2} title="Purpose of the QC test">
-        <Choice options={QC_PURPOSE_GROUPS.map((g) => ({ key: g.key as string, label: g.label }))} value={group} onChange={setGroup} />
-      </Section>
-
-      <Section n={3} title="People">
+      <Section n={2} title="People">
         <Field title="Technician(s) *">
           <TechnicianPicker options={options.technicians} value={technicians} onChange={setTechnicians} />
         </Field>
@@ -622,7 +619,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
         </Field>
       </Section>
 
-      <Section n={4} title="Repair">
+      <Section n={3} title="Repair">
         <Field title="Repair type *">
           <Choice options={QC_REPAIR_TYPES.map((r) => ({ key: r.key as string, label: r.label }))} value={repairType} onChange={setRepairType} cols={3} />
         </Field>
@@ -635,16 +632,16 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
       </Section>
 
       {sectionsFor(repairType).length > 0 && (
-        <Section n={5} title="Inspection sheet">
+        <Section n={4} title="Inspection sheet">
           <ChecklistForm value={{ ...checklist, repairType }} onChange={setChecklist} />
         </Section>
       )}
 
-      <Section n={sectionsFor(repairType).length ? 6 : 5} title="Result">
+      <Section n={sectionsFor(repairType).length ? 5 : 4} title="Result">
         <ResultFields result={result} setResult={setResult} comment={comment} setComment={setComment} finalOdometer={finalOdometer} setFinalOdometer={setFinalOdometer} rca={rca} setRca={setRca} assignees={options.assignees} />
       </Section>
 
-      <Section n={sectionsFor(repairType).length ? 7 : 6} title="Files (optional)">
+      <Section n={sectionsFor(repairType).length ? 6 : 5} title="Files (optional)">
         <FilesField files={files} />
       </Section>
 

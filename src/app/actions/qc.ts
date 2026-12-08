@@ -478,7 +478,7 @@ export async function submitSavedQc(id: string): Promise<{ error?: string }> {
     uploadWips: [...new Set(files.map((f) => f.wip).filter((w): w is string => !!w))],
     vin: d.vin ?? "",
     odometerIn: d.odometerIn ?? "",
-    purpose: d.group ?? "",
+    purpose: "quality_control", // the form no longer asks: a QC is always Quality Control
     model: d.model ?? "",
     teamLeader: d.teamLeader ?? "",
     replacedParts: d.replacedParts ?? "",
