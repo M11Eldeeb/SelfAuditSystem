@@ -34,7 +34,14 @@ function SectionView({ section, rows }: { section: string; rows: MaintItem[] }) 
       <dl className="grid gap-x-6 sm:grid-cols-2">
         {rows.map((r, i) => (
           <div key={i} className="flex items-baseline justify-between gap-3 border-b border-neutral-100 py-2 last:border-0">
-            <dt className="text-sm text-neutral-600">{r.item || "—"}</dt>
+            <dt className="text-sm text-neutral-600">
+              {r.item || "—"}
+              {(r.spec || r.capacity) && (
+                <span className="block text-xs text-neutral-500" dir="ltr">
+                  {[r.spec, r.capacity].filter(Boolean).join(" · ")}
+                </span>
+              )}
+            </dt>
             <dd className="whitespace-pre-line text-end text-sm font-semibold text-neutral-900">{r.interval || "—"}</dd>
           </div>
         ))}
@@ -62,13 +69,20 @@ const input = "w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.
 
 function SectionEdit({ section, rows, onChange }: { section: string; rows: MaintItem[]; onChange: (rows: MaintItem[]) => void }) {
   const interval = isIntervalSection(section);
-  const fields: { key: keyof MaintItem; label: string }[] = interval ? [{ key: "item", label: "Item" }, { key: "interval", label: "Interval" }] : COLS;
+  const fields: { key: keyof MaintItem; label: string }[] = interval
+    ? [
+        { key: "item", label: "Item" },
+        { key: "spec", label: "Part number" },
+        { key: "capacity", label: "Quantity" },
+        { key: "interval", label: "Interval" },
+      ]
+    : COLS;
   const set = (i: number, key: keyof MaintItem, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
   return (
     <div className="space-y-2">
       {rows.map((r, i) => (
         <div key={i} className="flex items-start gap-2 rounded-xl bg-neutral-50 p-2 ring-1 ring-neutral-200">
-          <div className={`grid flex-1 gap-2 ${interval ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}>
+          <div className={`grid flex-1 gap-2 sm:grid-cols-4`}>
             {fields.map((f) => (
               <label key={f.key} className="block">
                 <span className="text-[11px] font-semibold text-neutral-500">{f.label}</span>

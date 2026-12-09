@@ -2,7 +2,7 @@
 
 export const MAINT_TITLE = "Maintenance Schedule and Oil Specification";
 
-/** The sections of a model's card, in order. "Replacement intervals" rows have an item name and an interval only. */
+/** The sections of a model's card, in order. "Replacement intervals" rows have an item name and an interval (spare part rows also a part number and quantity). */
 export const MAINT_SECTIONS = ["Engine oil", "Transmission oil", "Axles", "Coolant", "Brake fluid", "Transfer case", "Power steering oil", "Replacement intervals"] as const;
 export type MaintSection = (typeof MAINT_SECTIONS)[number];
 
