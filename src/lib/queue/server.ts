@@ -7,6 +7,7 @@ import { refuseWhileViewing } from "@/lib/view-as";
 import { DEFAULT_SETTINGS, fullOrder, type QueueSettings } from "@/lib/queue/core";
 import { keepFor } from "@/lib/queue/short-cache";
 import { cleanSchedule, receivingNow, saudiNow, type Override } from "@/lib/queue/hours";
+import { guessSpokenName } from "@/lib/queue/spoken-name";
 
 /**
  * Who may do what in the customer queue.
@@ -105,6 +106,57 @@ export async function branchSettings(branchId: string): Promise<QueueSettings> {
   const data = await settingsRow(branchId).catch(() => null);
   if (!data) return DEFAULT_SETTINGS;
   return { priority_order: fullOrder(data.priority_order), fairness_enabled: data.fairness_enabled, fairness_override_minutes: data.fairness_override_minutes };
+}
+
+// ---------- the call: ticket number only, or with the advisor's name (migration 0224) ----------
+
+export const spokenKey = (branchId: string) => `queue-spoken:${branchId}`;
+
+/** Does the call say the advisor's name in this branch (the reception manager's choice; on until set)? */
+export async function branchSaysName(branchId: string): Promise<boolean> {
+  const data = (await settingsRow(branchId).catch(() => null)) as { announce_advisor?: boolean | null } | null;
+  return data?.announce_advisor !== false;
+}
+
+/** The branch's people and the Arabic name the call says for each (set by the manager, else guessed). Kept 30 seconds. */
+export async function spokenNames(branchId: string): Promise<Map<string, string>> {
+  const rows = await keepFor(spokenKey(branchId), 30_000, async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = createAdminClient() as any;
+    const first = await admin.from("self_audit_users").select("id, full_name, queue_spoken_name").eq("branch_id", branchId);
+    const data = first.error ? (await admin.from("self_audit_users").select("id, full_name").eq("branch_id", branchId)).data : first.data; // before 0224
+    return (data ?? []) as { id: string; full_name: string | null; queue_spoken_name?: string | null }[];
+  }).catch(() => []);
+  return new Map(rows.map((r) => [r.id, r.queue_spoken_name?.trim() || guessSpokenName(r.full_name)]));
+}
+
+export type CallPerson = { id: string; name: string; spoken: string; guess: string };
+
+/** Queue > Settings: the branch's choice and its advisors / managers with the Arabic name the call says. */
+export async function callSettings(branchId: string): Promise<{ sayName: boolean; people: CallPerson[]; ready: boolean }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const admin = createAdminClient() as any;
+  let ready = true;
+  const first = await admin.from("self_audit_users").select("id, full_name, email, role, queue_role, queue_spoken_name").eq("branch_id", branchId);
+  let data = first.data;
+  if (first.error) {
+    ready = false; // before migration 0224
+    data = (await admin.from("self_audit_users").select("id, full_name, email, role, queue_role").eq("branch_id", branchId)).data;
+  }
+  const people = ((data ?? []) as { id: string; full_name: string | null; email: string; role: string; queue_role: QueueAccess["role"] | null; queue_spoken_name?: string | null }[])
+    .filter((u) => {
+      const q = effectiveQueueRole(u);
+      return q === "advisor" || q === "manager";
+    })
+    .map((u) => ({ id: u.id, name: u.full_name || u.email, spoken: u.queue_spoken_name?.trim() ?? "", guess: guessSpokenName(u.full_name) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { sayName: await branchSaysName(branchId), people, ready };
+}
+
+/** What the TV / the customer's phone says for a call: the advisor's name in Arabic, or null (ticket number only). */
+export async function spokenAdvisor(branchId: string, advisorId: string | null, advisorName: string | null, sayName?: boolean): Promise<string | null> {
+  if (!advisorName || !(sayName ?? (await branchSaysName(branchId)))) return null;
+  return (advisorId && (await spokenNames(branchId)).get(advisorId)) || guessSpokenName(advisorName) || null;
 }
 
 // ---------- the customer's "your turn" alert (browser push) ----------

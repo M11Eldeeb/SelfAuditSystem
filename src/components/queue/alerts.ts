@@ -91,8 +91,38 @@ export const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** "A-012" -> "A 0 1 2", so the voice reads each character. */
 export const spokenTicket = (n: string | null) => String(n ?? "").replace(/[-_]/g, " ").split("").join(" ").replace(/\s+/g, " ").trim();
 
-/** On the customer's phone: chime, then "Ticket number A 0 1 2, <advisor>" in English and Arabic. */
-export async function announceTurn(advisor: string | null, ticketNumber: string | null) {
+// The ticket's letter as the Arabic voice says it ("A-012" -> "إيه 0 1 2"); it skips Latin letters otherwise.
+const AR_LETTER: Record<string, string> = {
+  A: "إيه", B: "بي", C: "سي", D: "دي", E: "إي", F: "إف", G: "جي", H: "إتش", I: "آي", J: "جيه", K: "كيه", L: "إل", M: "إم",
+  N: "إن", O: "أو", P: "بي", Q: "كيو", R: "آر", S: "إس", T: "تي", U: "يو", V: "في", W: "دبليو", X: "إكس", Y: "واي", Z: "زد",
+};
+export const spokenTicketAr = (n: string | null) =>
+  spokenTicket(n)
+    .split(" ")
+    .map((c) => AR_LETTER[c.toUpperCase()] ?? c)
+    .join(" ");
+
+/** The English first name, as the English voice says it ("MOSTAFA IBRAHIM ..." -> "Mostafa"). */
+const firstName = (name: string) => {
+  const w = name.trim().split(/\s+/)[0] ?? "";
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+};
+
+export type CallSpeech = { ticketNumber: string | null; advisorName: string | null; sayName: boolean; spokenAr: string | null };
+
+/**
+ * The spoken call (TV and the customer's phone), in English then in Saudi Arabic: the ticket number, and - when the branch
+ * chose it - the advisor's first name ("رقم التذكرة إيه 0 1 2، تفضّل عند مصطفى").
+ */
+export async function sayCall({ ticketNumber, advisorName, sayName, spokenAr }: CallSpeech) {
+  const name = sayName && advisorName ? firstName(advisorName) : "";
+  const ar = sayName ? (spokenAr ?? "").trim() : "";
+  await speak(`Ticket number ${spokenTicket(ticketNumber)}${name ? `, please go to ${name}` : ""}.`, "en-US");
+  await speak(`رقم التذكرة ${spokenTicketAr(ticketNumber)}، ${ar ? `تفضّل عند ${ar}` : "تفضّل"}.`, "ar-SA");
+}
+
+/** On the customer's phone: chime, then the call in English and Arabic. */
+export async function announceTurn(call: CallSpeech) {
   playChime();
   await wait(2200);
   try {
@@ -100,9 +130,7 @@ export async function announceTurn(advisor: string | null, ticketNumber: string 
   } catch {
     // ignore
   }
-  const n = spokenTicket(ticketNumber);
-  await speak(`Ticket number ${n}${advisor ? `, ${advisor}` : ""}.`, "en-US");
-  await speak(`التذكرة رقم ${n}${advisor ? `، ${advisor}` : ""}.`, "ar-SA");
+  await sayCall(call);
 }
 
 export function showTurnNotification(advisor: string | null, ticketNumber: string, lang: Lang) {

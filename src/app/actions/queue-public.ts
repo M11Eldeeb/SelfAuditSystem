@@ -6,7 +6,7 @@
 
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { branchReceiving, getQueueAccess } from "@/lib/queue/server";
+import { branchReceiving, branchSaysName, getQueueAccess, spokenAdvisor } from "@/lib/queue/server";
 import { breakEndsAt, estimateWait, type Receiving } from "@/lib/queue/hours";
 import { DAY_MS, createTicket, findAppointment, isUuid, openBranch, openBranchKept, wipDigits, type AppointmentInfo as Info, type AppointmentMatch, type JoinInput } from "@/lib/queue/join";
 import { keepFor } from "@/lib/queue/short-cache";
@@ -119,6 +119,8 @@ export type TicketView = {
   etaMinutes: number | null;
   /** The branch is on its break now: it ends at this time ("13:00"). */
   breakUntil: string | null;
+  /** The spoken call: with the advisor's name (said in Arabic as spokenAr) or the ticket number only. */
+  call: { sayName: boolean; spokenAr: string | null };
 };
 
 /** The customer's ticket page: status, branch and place in line (same queue: service or spare parts). */
@@ -127,7 +129,7 @@ export async function getTicketView(ticketId: string): Promise<TicketView | null
   const admin = createAdminClient();
   const { data: tk } = await admin
     .from("self_audit_queue_tickets")
-    .select("id, branch_id, ticket_number, status, service_mode, wip_service_type, services, advisor_name, served_at, queue_entry_at")
+    .select("id, branch_id, ticket_number, status, service_mode, wip_service_type, services, advisor_id, advisor_name, served_at, queue_entry_at")
     .eq("id", ticketId)
     .maybeSingle();
   if (!tk) return null;
@@ -148,11 +150,13 @@ export async function getTicketView(ticketId: string): Promise<TicketView | null
     const { count } = await q;
     position = (count ?? 0) + 1;
   }
-  const { branch_id: _b, ...ticket } = tk;
+  const { branch_id: _b, advisor_id: advisorId, ...ticket } = tk;
   void _b;
+  const sayName = await branchSaysName(tk.branch_id);
+  const call = { sayName, spokenAr: sayName ? await spokenAdvisor(tk.branch_id, advisorId, tk.advisor_name, true) : null };
   const hours = await branchReceiving(tk.branch_id);
   const etaMinutes = position != null ? estimateWait(hours.schedule, position - 1) : null;
-  return { ticket, branch: branch ?? { name: "", name_ar: null, queue_code: null }, position, etaMinutes, breakUntil: breakEndsAt(hours.receiving) };
+  return { ticket, branch: branch ?? { name: "", name_ar: null, queue_code: null }, position, etaMinutes, breakUntil: breakEndsAt(hours.receiving), call };
 }
 
 /** "Find my ticket": the active tickets of this mobile, and the held ones (last 24 hours) that can be reactivated. */
@@ -187,7 +191,17 @@ export async function findTicketsByMobile(mobileRaw: string): Promise<{
   return { active: (active ?? []).map(shape), held: (held ?? []).map(shape) };
 }
 
-export type DisplayCall = { id: string; ticket_number: string | null; advisor_name: string | null; status: string; served_at: string | null; parts: boolean };
+export type DisplayCall = {
+  id: string;
+  ticket_number: string | null;
+  advisor_name: string | null;
+  status: string;
+  served_at: string | null;
+  parts: boolean;
+  /** The call says the advisor's name (the branch's choice); spoken_ar is that name in Arabic. */
+  say_name: boolean;
+  spoken_ar: string | null;
+};
 
 /** The branch TV: today's latest calls (ticket number and advisor only) and how many are waiting. */
 export async function getDisplayView(branchId: string): Promise<{ calls: DisplayCall[]; waiting: number; receiving: Receiving } | null> {
@@ -196,7 +210,7 @@ export async function getDisplayView(branchId: string): Promise<{ calls: Display
   const [{ data, error }, { count }] = await Promise.all([
     admin
       .from("self_audit_queue_tickets")
-      .select("id, ticket_number, advisor_name, status, served_at, service_mode")
+      .select("id, ticket_number, advisor_id, advisor_name, status, served_at, service_mode")
       .eq("branch_id", branchId)
       .in("status", ["called", "in_service"])
       .gte("served_at", startOfSaudiDay())
@@ -205,8 +219,16 @@ export async function getDisplayView(branchId: string): Promise<{ calls: Display
     admin.from("self_audit_queue_tickets").select("id", { count: "exact", head: true }).eq("branch_id", branchId).eq("status", "waiting"),
   ]);
   if (error) return null; // the TV keeps what it shows
+  const sayName = await branchSaysName(branchId);
   return {
-    calls: (data ?? []).map(({ service_mode, ...r }) => ({ ...r, parts: service_mode === "spare_parts" })),
+    calls: await Promise.all(
+      (data ?? []).map(async ({ service_mode, advisor_id, ...r }) => ({
+        ...r,
+        parts: service_mode === "spare_parts",
+        say_name: sayName,
+        spoken_ar: sayName ? await spokenAdvisor(branchId, advisor_id, r.advisor_name, true) : null,
+      })),
+    ),
     waiting: count ?? 0,
     receiving: (await branchReceiving(branchId)).receiving,
   };

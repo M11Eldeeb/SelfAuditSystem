@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { getDisplayView, type DisplayCall } from "@/app/actions/queue-public";
 import { receivingText, type Receiving } from "@/lib/queue/hours";
-import { playChime, speak, spokenTicket, unlockAudio, unlockSpeech, usePolling, wait } from "./alerts";
+import { playChime, sayCall, unlockAudio, unlockSpeech, usePolling, wait } from "./alerts";
 
 const FLASH_MS = 9000;
 const callKey = (c: DisplayCall) => `${c.id}:${c.served_at ?? ""}`;
@@ -12,9 +12,7 @@ const callKey = (c: DisplayCall) => `${c.id}:${c.served_at ?? ""}`;
 async function announce(c: DisplayCall) {
   playChime();
   await wait(2200);
-  const n = spokenTicket(c.ticket_number);
-  await speak(`Ticket number ${n}${c.advisor_name ? `, ${c.advisor_name}` : ""}.`, "en-US");
-  await speak(`التذكرة رقم ${n}${c.advisor_name ? `، ${c.advisor_name}` : ""}.`, "ar-SA");
+  await sayCall({ ticketNumber: c.ticket_number, advisorName: c.advisor_name, sayName: c.say_name, spokenAr: c.spoken_ar });
 }
 
 /** The branch TV: the ticket being called (big), the latest calls and how many wait; each new call is chimed and spoken. */

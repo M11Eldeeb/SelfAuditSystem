@@ -44,7 +44,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
     if (x.status === "called" && x.served_at && announced.current !== x.served_at) {
       announced.current = x.served_at;
       setAlerting(true);
-      void announceTurn(x.advisor_name, x.ticket_number);
+      void announceTurn({ ticketNumber: x.ticket_number, advisorName: x.advisor_name, sayName: v.call.sayName, spokenAr: v.call.spokenAr });
       showTurnNotification(x.advisor_name, x.ticket_number ?? "", langRef.current);
     }
   }, []);
@@ -69,7 +69,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
     let n = 0;
     const rep = setInterval(() => {
       if (++n > MAX_REPEATS) return clearInterval(rep);
-      void announceTurn(tk.advisor_name, tk.ticket_number);
+      void announceTurn({ ticketNumber: tk.ticket_number, advisorName: tk.advisor_name, sayName: view.call.sayName, spokenAr: view.call.spokenAr });
     }, REPEAT_MS);
     const title = document.title;
     let flip = false;
@@ -82,7 +82,7 @@ export function TicketTracker({ initial, vapidKey }: { initial: TicketView; vapi
       clearInterval(flash);
       document.title = title;
     };
-  }, [alerting, calledNow, tk.advisor_name, tk.ticket_number, lang]);
+  }, [alerting, calledNow, tk.advisor_name, tk.ticket_number, view.call.sayName, view.call.spokenAr, lang]);
 
   // A phone that already allowed alerts is linked to this ticket without asking.
   useEffect(() => {

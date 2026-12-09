@@ -6,7 +6,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanSchedule, saudiNow, type Receiving } from "@/lib/queue/hours";
-import { branchReceiving, settingsKey, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
+import { branchReceiving, settingsKey, spokenKey, getQueueAccess, canUseBranch, branchSettings, pushTurnAlert, effectiveQueueRole, type QueueAccess } from "@/lib/queue/server";
 import { forget, keepFor } from "@/lib/queue/short-cache";
 import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queue/presence-server";
 import { modelOfVin } from "@/lib/queue/join";
@@ -630,6 +630,36 @@ export async function saveQueueSettings(branchId: string, order: string[], fairn
     .upsert({ branch_id: branchId, priority_order: clean, fairness_enabled: !!fairnessEnabled, fairness_override_minutes: minutes, updated_by: meName(a), updated_at: new Date().toISOString() });
   if (error) return { error: error.message };
   forget(settingsKey(branchId));
+  revalidatePath("/queue", "layout");
+  return {};
+}
+
+/**
+ * The spoken call in this branch: the ticket number only, or with the advisor's name - and each advisor's name as the
+ * call says it in Arabic (empty: guessed from the English name). Needs migration 0224.
+ */
+export async function saveCallSettings(branchId: string, sayName: boolean, names: { id: string; spoken: string }[]): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.role !== "manager" || !canUseBranch(a, branchId) || a.user.viewOnly) return { error: "Only the queue manager changes the call." };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const admin = createAdminClient() as any;
+  const { error } = await admin
+    .from("self_audit_queue_settings")
+    .upsert({ branch_id: branchId, announce_advisor: !!sayName, updated_by: meName(a), updated_at: new Date().toISOString() });
+  if (error) return { error: /announce_advisor/.test(error.message) ? "Not ready yet (migration 0224)." : error.message };
+  const ids = [...new Set(names.map((n) => n.id))].slice(0, 200);
+  if (ids.length) {
+    const { data: inBranch } = await admin.from("self_audit_users").select("id").eq("branch_id", branchId).in("id", ids);
+    const ok = new Set(((inBranch ?? []) as { id: string }[]).map((u) => u.id));
+    for (const n of names) {
+      if (!ok.has(n.id)) continue;
+      const spoken = n.spoken.replace(/\s+/g, " ").trim().slice(0, 60) || null;
+      const { error: e } = await admin.from("self_audit_users").update({ queue_spoken_name: spoken }).eq("id", n.id);
+      if (e) return { error: e.message };
+    }
+  }
+  forget(settingsKey(branchId));
+  forget(spokenKey(branchId));
   revalidatePath("/queue", "layout");
   return {};
 }
