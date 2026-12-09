@@ -3,13 +3,31 @@
 export const MAINT_TITLE = "Maintenance Schedule and Oil Specification";
 
 /** The sections of a model's card, in order. "Replacement intervals" rows have an item name and an interval (spare part rows also a part number and quantity). */
-export const MAINT_SECTIONS = ["Engine oil", "Transmission oil", "Axles", "Coolant", "Brake fluid", "Transfer case", "Power steering oil", "Replacement intervals"] as const;
+export const MAINT_SECTIONS = ["Engine oil", "Transmission oil", "Axles", "Coolant", "Brake fluid", "Transfer case", "Power steering oil", "Replacement intervals", "Service schedule"] as const;
 export type MaintSection = (typeof MAINT_SECTIONS)[number];
 
 export type MaintItem = { section: string; item: string; spec: string; capacity: string; actual: string; interval: string };
-export type MaintModel = { id: string; name: string; sort: number; items: MaintItem[]; updatedBy: string | null; updatedAt: string };
+export type MaintModel = { id: string; name: string; sort: number; items: MaintItem[]; photoUrl?: string | null; updatedBy: string | null; updatedAt: string };
 
-export const isIntervalSection = (s: string) => s === "Replacement intervals";
+/** Who sees / edits the page, per role (set by the warranty officers; they themselves always have everything). */
+export type MaintAccess = { role: string; canView: boolean; seeParts: boolean; canEdit: boolean };
+export type MaintRights = { view: boolean; parts: boolean; edit: boolean; manage: boolean };
+export const MAINT_ACCESS_ROLES: { role: string; label: string }[] = [
+  { role: "manager", label: "Managers" },
+  { role: "national_manager", label: "National managers" },
+  { role: "branch_admin", label: "Branch admins" },
+  { role: "service_manager", label: "Service managers" },
+  { role: "service_advisor", label: "Service advisors" },
+  { role: "queue_user", label: "Queue users (advisors, reception)" },
+  { role: "technical", label: "Technical team" },
+  { role: "workshop_supervisor", label: "Workshop supervisors" },
+  { role: "team_leader", label: "Team leaders" },
+  { role: "technician", label: "Technicians" },
+  { role: "quality_controller", label: "Quality controllers" },
+];
+
+/** Rows with an item, its part numbers / quantity and an interval (not an oil specification). */
+export const isIntervalSection = (s: string) => s === "Replacement intervals" || s === "Service schedule";
 
 export const emptyItem = (section: string): MaintItem => ({ section, item: "", spec: "", capacity: "", actual: "", interval: "" });
 
@@ -22,7 +40,7 @@ export function cleanItems(raw: unknown): MaintItem[] {
     .map((r) => {
       const o = (r ?? {}) as Record<string, unknown>;
       const section = cut(o.section, 60);
-      return { section: (MAINT_SECTIONS as readonly string[]).includes(section) ? section : "Replacement intervals", item: cut(o.item, 120), spec: cut(o.spec, 400), capacity: cut(o.capacity, 200), actual: cut(o.actual, 200), interval: cut(o.interval, 300) };
+      return { section: (MAINT_SECTIONS as readonly string[]).includes(section) ? section : "Replacement intervals", item: cut(o.item, 120), spec: cut(o.spec, 800), capacity: cut(o.capacity, 200), actual: cut(o.actual, 200), interval: cut(o.interval, 300) };
     })
     .filter((i) => i.item || i.spec || i.capacity || i.actual || i.interval);
 }
