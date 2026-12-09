@@ -378,6 +378,33 @@ export async function reviewTechClaim(claimId: string, decision: ReviewDecision,
   return {};
 }
 
+/**
+ * Warranty admin: a claim already marked "Documents completed" goes back to its technician - the manufacturer returned it
+ * asking for more documents. It is "Returned to technician" again; he adds them and sends it again for review.
+ */
+export async function reopenTechClaim(claimId: string, comment: string): Promise<{ error?: string }> {
+  const r = await reviewableClaim(claimId);
+  if ("error" in r) return { error: r.error };
+  const { user, claim } = r;
+  if (claim.status !== "approved") return { error: "Only a claim marked Documents completed can be returned this way." };
+  const text = comment.trim().slice(0, 2000);
+  if (!text) return { error: "Write which documents the manufacturer asks for." };
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+  const name = user.full_name ?? user.email;
+  const { data: updated, error } = await admin
+    .from("self_audit_tech_claims")
+    .update({ status: "returned", review_comment: text, reviewed_by: user.id, reviewed_by_name: name, reviewed_at: now, updated_at: now })
+    .eq("id", claimId)
+    .eq("status", "approved")
+    .select("id");
+  if (error) return { error: error.message };
+  if (!updated?.length) return { error: "The claim changed just now - reload the page." };
+  await admin.from("self_audit_tech_claim_events").insert({ claim_id: claimId, kind: "returned", body: `Manufacturer asks for more documents: ${text}`.slice(0, 2000), author_id: user.id, author_name: name });
+  revalidateAll();
+  return {};
+}
+
 /** A claim the signed-in warranty admin / claims reviewer (or officer) may act on - never a view-only account. */
 async function reviewableClaim(claimId: string) {
   const user = await requireAnyRole(["branch_admin", "claims_reviewer", "officer"]);

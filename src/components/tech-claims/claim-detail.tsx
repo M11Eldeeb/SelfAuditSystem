@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { TechClaimDetail } from "@/lib/tech-claims/server";
 import { StatusPill, fmtDateTime } from "./status";
 import { ReviewPanel } from "./review-panel";
-import { AdminAddFiles, PartReceived, PriorApprovalToggle, ReturnToAnotherTechnician } from "./admin-claim-tools";
+import { AdminAddFiles, PartReceived, PriorApprovalToggle, ReturnForMoreDocuments, ReturnToAnotherTechnician } from "./admin-claim-tools";
 import { PART_REQUIRED_BRANCHES } from "@/lib/tech-claims/part-rule";
 import { TechClaimForm } from "./claim-form";
 import { DownloadAllButton } from "./download-all";
@@ -116,6 +116,7 @@ export function TechClaimDetailView({
       )}
       {canReview && <ReviewPanel claimId={claim.id} />}
       {canManage && (claim.status === "submitted" || claim.status === "returned") && <ReturnToAnotherTechnician claimId={claim.id} />}
+      {canManage && claim.status === "approved" && <ReturnForMoreDocuments claimId={claim.id} />}
 
       {canEdit ? (
         <TechClaimForm

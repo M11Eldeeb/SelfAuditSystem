@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { branchTechnicians, prepareAdminClaimUploads, reassignTechClaim, registerAdminClaimFiles, setTechClaimPartReceived, setTechClaimPriorApproval } from "@/app/actions/tech-claims";
+import { branchTechnicians, prepareAdminClaimUploads, reassignTechClaim, registerAdminClaimFiles, reopenTechClaim, setTechClaimPartReceived, setTechClaimPriorApproval } from "@/app/actions/tech-claims";
 import { uploadToSession } from "./upload";
 import { stampPhoto, stampVideo } from "./stamp";
 import { Glyph } from "@/components/ui/glyph";
@@ -224,6 +224,48 @@ export function PartReceived({ claimId, on, by, at, required, canSet }: { claimI
         </span>
       )}
       {error && <span className="w-full text-xs text-red-700">{error}</span>}
+    </div>
+  );
+}
+
+/** Warranty admin: the manufacturer returned a claim marked "Documents completed" asking for more - back to the technician. */
+export function ReturnForMoreDocuments({ claimId }: { claimId: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send() {
+    if (!comment.trim()) return setError("Write which documents the manufacturer asks for.");
+    setBusy(true);
+    setError(null);
+    const r = await reopenTechClaim(claimId, comment);
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    setOpen(false);
+    router.refresh();
+  }
+
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="w-full rounded-lg border border-amber-400 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100">
+        Return to technician - manufacturer asks for more documents
+      </button>
+    );
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/60 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold text-amber-900">Return to technician for more documents</span>
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-neutral-500 hover:text-neutral-800">
+          Cancel
+        </button>
+      </div>
+      <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Which documents the manufacturer asks for - required" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm" />
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      <button type="button" disabled={busy} onClick={() => void send()} className="w-full rounded-lg bg-amber-500 px-3 py-2.5 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
+        {busy ? "Sending…" : "Return to technician"}
+      </button>
     </div>
   );
 }
