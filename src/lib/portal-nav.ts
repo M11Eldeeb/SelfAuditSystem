@@ -54,6 +54,7 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
   { href: "/admin/card-reader", label: "Card Reader" },
   { href: "/admin/quality-control", label: "Quality Control" },
+  { href: "/admin/page-access", label: "Page access", bottom: true },
   { href: "/admin/feedbacks", label: "Feedbacks", bottom: true },
 ];
 

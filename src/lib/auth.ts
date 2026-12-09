@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { currentView } from "@/lib/view-as";
 import type { Database, UserRole } from "@/lib/supabase/types";
+import { levelOf, type PageAccess } from "@/lib/page-access";
+import { pageAccessFor, requestPath } from "@/lib/page-access-server";
 
 /**
  * `viewOnly`: this user is looking at pages of another role without being allowed to change anything - a service
@@ -15,7 +17,15 @@ import type { Database, UserRole } from "@/lib/supabase/types";
  * slimmer manager view of the dashboard and the menu; the national manager (every branch) gets the officer's dashboard
  * with a shorter menu.
  */
-export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"] & { viewOnly?: boolean; managerKind?: "manager" | "service_manager" | "national_manager"; viewedBy?: { id: string; name: string } };
+export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"] & {
+  viewOnly?: boolean;
+  managerKind?: "manager" | "service_manager" | "national_manager";
+  viewedBy?: { id: string; name: string };
+  /** The pages the warranty officers hid or made view only for this role (lib/page-access); the menu leaves hidden ones out. */
+  pageAccess?: PageAccess;
+  /** This page is view only for the role (set by the warranty officers): changes are refused. */
+  pageViewOnly?: boolean;
+};
 
 /**
  * Returns the signed-in user's app profile (role, branch), or null if not
@@ -26,6 +36,25 @@ export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"
  * plus a profile lookup) twice back-to-back on every Save & Next.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const user = await signedInUser();
+  return user ? withPageAccess(user) : null;
+});
+
+/**
+ * The page access the warranty officers set for the role, applied to this request's page: a hidden page sends the person to
+ * their Home; a view-only page makes them view only there (the pages hide their buttons, changes are refused).
+ */
+async function withPageAccess(user: CurrentUser): Promise<CurrentUser> {
+  const pageAccess = await pageAccessFor(user.role);
+  if (!Object.keys(pageAccess).length) return user;
+  const path = await requestPath();
+  const level = path ? levelOf(pageAccess, path) : "edit";
+  const home = homePathFor(user.role);
+  if (level === "hidden" && path && path !== home) redirect(`${home}?noAccess=1`);
+  return { ...user, pageAccess, ...(level === "view" ? { viewOnly: true, pageViewOnly: true } : {}) };
+}
+
+async function signedInUser(): Promise<CurrentUser | null> {
   // A warranty officer viewing as another account: that account (the officer's own session stays as it is).
   const view = await currentView();
   if (view) return { ...view.target, must_change_password: false, viewedBy: { id: view.officer.id, name: view.officer.full_name || view.officer.email } };
@@ -43,7 +72,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     .single();
 
   return profile ?? null;
-});
+}
 
 /** Each role's landing page: its Home (widgets and the figures of its own work, components/home). */
 export function homePathFor(role: UserRole | null | undefined): string {
@@ -96,7 +125,10 @@ async function resolve(roles: UserRole[], allowViewOnlyActions: boolean): Promis
   if (!user) redirect("/login");
   // A password someone else chose (e.g. a shared one for an imported team) is changed before anything else.
   if (user.must_change_password) redirect("/account/password?first=1");
-  if (roles.includes(user.role)) return user;
+  if (roles.includes(user.role)) {
+    if (user.pageViewOnly && !allowViewOnlyActions && (await inServerAction())) await refuseChange();
+    return user;
+  }
   for (const role of roles) {
     const view = viewAs(user, role);
     if (view) {

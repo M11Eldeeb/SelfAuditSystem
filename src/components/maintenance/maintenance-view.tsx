@@ -298,7 +298,7 @@ export function MaintenanceView({
               onClick={() => setShowAccess((v) => !v)}
               className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-800 ring-1 ring-neutral-300 hover:bg-neutral-50"
             >
-              🔐 Who sees what
+              🔐 Part numbers & editing
             </button>
           )}
           {canEdit && !draft && (
@@ -784,10 +784,10 @@ function AccessPanel({
     <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-neutral-200">
       <div className="mb-3 flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-bold text-neutral-900">Who sees what</h2>
+          <h2 className="text-sm font-bold text-neutral-900">Part numbers &amp; editing</h2>
           <p className="text-xs text-neutral-500">
-            Warranty officers always see and edit everything. Editing includes
-            adding photos.
+            Per role: who sees the part numbers and who edits (editing includes photos). Who sees the page at all: Admin, Page
+            access. Warranty officers always have everything.
           </p>
         </div>
         <button
@@ -805,9 +805,6 @@ function AccessPanel({
             <tr className="text-left">
               <th className="py-2 pe-3 font-medium">Role</th>
               <th className="px-3 py-2 text-center font-medium">
-                Sees the page
-              </th>
-              <th className="px-3 py-2 text-center font-medium">
                 Sees part numbers
               </th>
               <th className="px-3 py-2 text-center font-medium">Edits</th>
@@ -818,14 +815,6 @@ function AccessPanel({
               <tr key={r.role}>
                 <td className="py-2 pe-3 font-semibold text-neutral-800">
                   {label.get(r.role) ?? r.role}
-                </td>
-                <td className="px-3 py-2 text-center">
-                  <input
-                    type="checkbox"
-                    className={box}
-                    checked={r.canView}
-                    onChange={(e) => set(r.role, "canView", e.target.checked)}
-                  />
                 </td>
                 <td className="px-3 py-2 text-center">
                   <input

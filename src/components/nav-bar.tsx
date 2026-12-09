@@ -18,6 +18,7 @@ import { canReadCards } from "@/lib/card-reader";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { SIDEBAR_KEY } from "@/lib/site";
 import { homeHrefFor } from "@/lib/home/layout";
+import { levelOf } from "@/lib/page-access";
 import type { RailKpi } from "@/lib/rail";
 import { saveNavLayout } from "@/app/actions/nav-layout";
 import type { NavLayout } from "@/lib/nav-layout";
@@ -127,7 +128,10 @@ export function NavBar({
     : areaLinks;
   // Every area has a Home page (widgets and the person's own figures): first in the menu.
   const homeHref = home ?? homeHrefFor(pathname);
-  const links = homeHref && !withQueue.some((l) => l.href === homeHref) ? [{ href: homeHref, label: "Home" }, ...withQueue] : withQueue;
+  const allLinks = homeHref && !withQueue.some((l) => l.href === homeHref) ? [{ href: homeHref, label: "Home" }, ...withQueue] : withQueue;
+  // Pages the warranty officers hid for this role are left out (lib/page-access).
+  const links = user.pageAccess ? allLinks.filter((l) => levelOf(user.pageAccess, l.href) !== "hidden") : allLinks;
+  const kpiList = (kpis ?? []).filter((k) => levelOf(user.pageAccess, k.href) !== "hidden");
   // Each account arranges its own menu (kept on the account): drag entries into an order and into folders.
   const [layout, setLayout] = useState<NavLayout | null>((user.nav_layout as NavLayout | null) ?? null);
   const [organize, setOrganize] = useState(false);
@@ -241,8 +245,8 @@ export function NavBar({
       {/* Desktop (1280 px and up): the docked sidebar, links sorted into departments. Below that the drawer further down is the menu. */}
       <DeptSidebar
         links={links}
-        kpis={kpis ?? []}
-        activeHref={activeHrefFor(pathname, [...links, ...(kpis ?? [])], search)}
+        kpis={kpiList}
+        activeHref={activeHrefFor(pathname, [...links, ...kpiList], search)}
         header={
           <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4">
             {brand}
@@ -324,13 +328,22 @@ export function NavBar({
         </div>
       </header>
 
+      {/* Page access set by the warranty officers: a page not open for the role, or one it may only look at. */}
+      {(search?.get("noAccess") || user.pageViewOnly || search?.get("viewOnly")) && (
+        <div className="mx-auto mt-2 w-full max-w-7xl px-4 print:hidden">
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+            {search?.get("noAccess") ? "That page is not open for your role - ask the warranty officer if you need it." : search?.get("viewOnly") ? "View only: nothing was changed." : "View only: you can look at this page but not change anything."}
+          </p>
+        </div>
+      )}
+
       {/* On a dashboard: pick the department, then the dashboard. */}
-      {kpis && kpis.length > 1 && <DashboardBar kpis={kpis} />}
+      {kpiList.length > 1 && <DashboardBar kpis={kpiList} />}
 
       {/* Customer queue advisors: "have you arrived?" in the morning and after the break. */}
       {!user.must_change_password && canReadCards(user) && <CardPopup />}
       {/* QC items (repair / replace) to agree with the customer: the service advisor sees them on every page. */}
-      {!user.must_change_password && !user.viewOnly && user.branch_id && (user.role === "service_advisor" || user.role === "service_manager" || user.queue_role === "advisor" || user.queue_role === "manager") && <QcFindingsAlert />}
+      {!user.must_change_password && (!user.viewOnly || user.pageViewOnly) && user.branch_id && (user.role === "service_advisor" || user.role === "service_manager" || user.queue_role === "advisor" || user.queue_role === "manager") && <QcFindingsAlert />}
       {!user.must_change_password && user.branch_id && (user.queue_role === "advisor" || user.queue_role === "parts_advisor" || (user.role === "service_advisor" && !user.queue_role)) && <ArrivalPrompt />}
 
       {/* The portal assistant (chat): warranty officers, the national manager and service managers. */}
