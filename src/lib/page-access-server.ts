@@ -20,7 +20,8 @@ async function allRules(): Promise<Map<string, PageAccess>> {
     const { data, error } = await pageAccessTable().select("role, page, level");
     if (!error)
       for (const r of (data ?? []) as { role: string; page: string; level: PageLevel }[]) {
-        if (r.level === "edit") continue;
+        // A role's "edit" is the default (left out); a person's "edit" is kept - it lifts their role's limit.
+        if (r.level === "edit" && !r.role.startsWith(USER_KEY)) continue;
         rules.set(r.role, { ...(rules.get(r.role) ?? {}), [r.page]: r.level });
       }
   } catch {
@@ -30,10 +31,16 @@ async function allRules(): Promise<Map<string, PageAccess>> {
   return rules;
 }
 
-/** What the warranty officers set for this role (officers: nothing - they have every page). */
-export async function pageAccessFor(role: string): Promise<PageAccess> {
-  if (role === "officer") return {};
-  return (await allRules()).get(role) ?? {};
+/** Exceptions for one person are kept with the roles' rules, as the "role" `user:<their id>`. */
+export const USER_KEY = "user:";
+
+/** What the warranty officers set for this person: their role's rules, with their own exceptions on top (officers: nothing). */
+export async function pageAccessFor(user: { id: string; role: string }): Promise<PageAccess> {
+  if (user.role === "officer") return {};
+  const rules = await allRules();
+  const access = { ...(rules.get(user.role) ?? {}), ...(rules.get(`${USER_KEY}${user.id}`) ?? {}) };
+  // Only what is not "edit" matters (no rule = "edit").
+  return Object.fromEntries(Object.entries(access).filter(([, l]) => l !== "edit"));
 }
 
 /** The page this request is for (set by the proxy), or null (API routes, background work). */

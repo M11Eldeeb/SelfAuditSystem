@@ -45,7 +45,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
  * their Home; a view-only page makes them view only there (the pages hide their buttons, changes are refused).
  */
 async function withPageAccess(user: CurrentUser): Promise<CurrentUser> {
-  const pageAccess = await pageAccessFor(user.role);
+  const pageAccess = await pageAccessFor(user);
   if (!Object.keys(pageAccess).length) return user;
   const path = await requestPath();
   const level = path ? levelOf(pageAccess, path) : "edit";
