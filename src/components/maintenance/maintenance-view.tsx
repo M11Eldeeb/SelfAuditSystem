@@ -211,7 +211,6 @@ export function MaintenanceView({
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hoverFamily, setHoverFamily] = useState<string | null>(null);
   const [hoverModel, setHoverModel] = useState<string | null>(null);
   const [showAccess, setShowAccess] = useState(false);
 
@@ -375,15 +374,7 @@ export function MaintenanceView({
               {/* Step 1: the model family. */}
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
                 {families.map((f) => (
-                  <div
-                    key={f.family}
-                    className="relative"
-                    onMouseEnter={() => setHoverFamily(f.family)}
-                    onMouseLeave={() => {
-                      setHoverFamily(null);
-                      setHoverModel(null);
-                    }}
-                  >
+                  <div key={f.family}>
                     <button
                       type="button"
                       onClick={() => pickFamily(f.family)}
@@ -399,15 +390,6 @@ export function MaintenanceView({
                         {f.models.length > 1 ? "s" : ""}
                       </span>
                     </button>
-                    {hoverFamily === f.family && (
-                      <FamilyPopover
-                        family={f.family}
-                        models={f.models}
-                        hoverId={hoverModel}
-                        onHover={setHoverModel}
-                        onPick={(id) => pick(id, f.family)}
-                      />
-                    )}
                   </div>
                 ))}
               </div>
@@ -419,26 +401,30 @@ export function MaintenanceView({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {familyModels.map((m) => (
-                      <button
+                      <div
                         key={m.id}
-                        type="button"
-                        onClick={() => pick(m.id, family)}
+                        className="relative"
                         onMouseEnter={() => setHoverModel(m.id)}
                         onMouseLeave={() => setHoverModel(null)}
-                        className={`rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 ${selected?.id === m.id ? "bg-brand text-white ring-brand" : "bg-neutral-50 text-neutral-800 ring-neutral-200 hover:bg-neutral-100"}`}
                       >
-                        {versionLabel(m.name, family)}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => pick(m.id, family)}
+                          className={`rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 ${selected?.id === m.id ? "bg-brand text-white ring-brand" : "bg-neutral-50 text-neutral-800 ring-neutral-200 hover:bg-neutral-100"}`}
+                        >
+                          {versionLabel(m.name, family)}
+                        </button>
+                        {/* The version's photo, only while the pointer is on it. */}
+                        {hoverModel === m.id && (
+                          <div className="pointer-events-none absolute start-0 top-full z-30 w-72 pt-2">
+                            <div className="rounded-2xl bg-white p-2 shadow-xl shadow-black/15 ring-1 ring-neutral-200">
+                              <PhotoBox model={m} className="h-40 w-full" />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
-                  {!hoverFamily &&
-                    hoverModel &&
-                    familyModels.some((m) => m.id === hoverModel) && (
-                      <PhotoBox
-                        model={familyModels.find((m) => m.id === hoverModel)!}
-                        className="mt-3 h-48 w-full max-w-md"
-                      />
-                    )}
                 </div>
               )}
             </>
@@ -607,53 +593,6 @@ function PhotoBox({
       className={`flex items-center justify-center rounded-xl bg-neutral-50 text-xs text-neutral-400 ring-1 ring-neutral-200 ${className}`}
     >
       No photo yet
-    </div>
-  );
-}
-
-/** Hovering a family: its versions; hovering a version: its photo. A family with one version shows its photo at once. */
-function FamilyPopover({
-  family,
-  models,
-  hoverId,
-  onHover,
-  onPick,
-}: {
-  family: string;
-  models: MaintModel[];
-  hoverId: string | null;
-  onHover: (id: string | null) => void;
-  onPick: (id: string) => void;
-}) {
-  const shown =
-    models.find((m) => m.id === hoverId) ??
-    (models.length === 1 ? models[0] : null);
-  return (
-    <div className="absolute start-0 top-full z-30 w-72 pt-2">
-      <div className="rounded-2xl bg-white p-2 shadow-xl shadow-black/15 ring-1 ring-neutral-200">
-        {models.length > 1 && (
-          <div className="mb-2 flex flex-col">
-            {models.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onMouseEnter={() => onHover(m.id)}
-                onClick={() => onPick(m.id)}
-                className={`rounded-lg px-3 py-1.5 text-start text-sm font-semibold ${hoverId === m.id ? "bg-brand text-white" : "text-neutral-800 hover:bg-neutral-100"}`}
-              >
-                {versionLabel(m.name, family)}
-              </button>
-            ))}
-          </div>
-        )}
-        {shown ? (
-          <PhotoBox model={shown} className="h-40 w-full" />
-        ) : (
-          <p className="px-2 pb-1 text-xs text-neutral-500">
-            Point at a version to see its photo.
-          </p>
-        )}
-      </div>
     </div>
   );
 }
