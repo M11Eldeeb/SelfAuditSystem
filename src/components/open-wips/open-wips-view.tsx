@@ -20,6 +20,7 @@ import { Kpi } from "@/components/complaints/shared";
 import { CarLoaderCard } from "@/components/spinner";
 import { Glyph } from "@/components/ui/glyph";
 import { CopyText } from "@/components/copy-text";
+import { ThroughputPanel } from "./throughput";
 
 const RED = "#c4121a";
 const GREY = "#8e8e93";
@@ -864,6 +865,8 @@ export function OpenWipsView() {
           >
             <DailyLine points={points} />
           </Panel>
+
+          <ThroughputPanel branch={f.branch} />
 
           <Panel
             title="Per advisor"
