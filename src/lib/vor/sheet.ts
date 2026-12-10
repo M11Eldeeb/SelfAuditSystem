@@ -2,13 +2,46 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { docsFetch, DocsError } from "@/lib/documents/drive-docs";
 
-/** The VOR parts tracker (an Excel file on Google Drive, read with the documents' Google connection). */
+/**
+ * The VOR parts tracker: an Excel file / Google Sheet on Google Drive, read with the documents' Google connection. The
+ * parts team ("Parts VOR Details" owns it) replaces the file from time to time, so the newest spreadsheet of that owner
+ * the connection can see is used; this one when none is found.
+ */
 export const VOR_FILE_ID = "1vlDZ68EV38KMLX_iJL9dTYtr6S-trION";
+const VOR_OWNER = /parts\s*vor/i;
+let ownerEmail: string | null = null;
+
+type DriveFile = { id: string; name?: string; mimeType?: string; modifiedTime?: string; owners?: { displayName?: string; emailAddress?: string }[] };
+
+/** The VOR file to read: the newest spreadsheet owned by "Parts VOR Details", else VOR_FILE_ID. */
+async function vorFileId(): Promise<string> {
+  try {
+    const types = `(mimeType='application/vnd.google-apps.spreadsheet' or mimeType='${XLSX}')`;
+    const q = ownerEmail ? `'${ownerEmail}' in owners and trashed=false and ${types}` : `trashed=false and ${types}`;
+    const params = new URLSearchParams({
+      q,
+      orderBy: "modifiedTime desc",
+      pageSize: "200",
+      fields: "files(id,name,mimeType,modifiedTime,owners(displayName,emailAddress))",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+    });
+    const res = await docsFetch(`${API}?${params}`);
+    if (!res.ok) return VOR_FILE_ID;
+    const { files } = (await res.json()) as { files?: DriveFile[] };
+    const hit = (files ?? []).find((f) => f.owners?.some((o) => VOR_OWNER.test(o.displayName ?? "") || VOR_OWNER.test(o.emailAddress ?? "")));
+    const email = hit?.owners?.find((o) => VOR_OWNER.test(o.displayName ?? "") || VOR_OWNER.test(o.emailAddress ?? ""))?.emailAddress;
+    if (email && /^[^'\s]+@[^'\s]+$/.test(email)) ownerEmail = email;
+    return hit?.id ?? VOR_FILE_ID;
+  } catch {
+    return VOR_FILE_ID;
+  }
+}
 const API = "https://www.googleapis.com/drive/v3/files";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const TTL = 10 * 60_000;
 
-export type VorSheet = { fileName: string; modifiedTime: string | null; sheetName: string; headers: string[]; rows: string[][]; loadedAt: number };
+export type VorSheet = { fileId: string; fileName: string; modifiedTime: string | null; sheetName: string; headers: string[]; rows: string[][]; loadedAt: number };
 
 function text(v: ExcelJS.CellValue): string {
   if (v == null) return "";
@@ -51,12 +84,13 @@ let cache: VorSheet | null = null;
 let loading: Promise<VorSheet> | null = null;
 
 async function download(): Promise<VorSheet> {
-  const metaRes = await docsFetch(`${API}/${VOR_FILE_ID}?fields=name,mimeType,modifiedTime&supportsAllDrives=true`);
+  const fileId = await vorFileId();
+  const metaRes = await docsFetch(`${API}/${fileId}?fields=name,mimeType,modifiedTime&supportsAllDrives=true`);
   const meta = (await metaRes.json().catch(() => ({}))) as { name?: string; mimeType?: string; modifiedTime?: string; error?: { message?: string } };
   if (!metaRes.ok) throw new DocsError(metaRes.status === 404 || metaRes.status === 403 ? "The documents' Google account cannot open the VOR file - share it with that account." : `Google Drive replied ${metaRes.status}: ${meta.error?.message ?? "no details"}`);
-  if (cache && cache.modifiedTime === (meta.modifiedTime ?? null)) return { ...cache, loadedAt: Date.now() };
+  if (cache && cache.fileId === fileId && cache.modifiedTime === (meta.modifiedTime ?? null)) return { ...cache, loadedAt: Date.now() };
   const url =
-    meta.mimeType === "application/vnd.google-apps.spreadsheet" ? `${API}/${VOR_FILE_ID}/export?mimeType=${encodeURIComponent(XLSX)}` : `${API}/${VOR_FILE_ID}?alt=media&supportsAllDrives=true`;
+    meta.mimeType === "application/vnd.google-apps.spreadsheet" ? `${API}/${fileId}/export?mimeType=${encodeURIComponent(XLSX)}` : `${API}/${fileId}?alt=media&supportsAllDrives=true`;
   const res = await docsFetch(url);
   if (!res.ok) throw new DocsError(`Could not download the VOR file (${res.status}).`);
   const wb = new ExcelJS.Workbook();
@@ -68,7 +102,7 @@ async function download(): Promise<VorSheet> {
     if (s && (!pick || s.rows.length > pick.rows.length)) pick = { name: ws.name, ...s };
   }
   if (!pick) throw new DocsError("The VOR file has no sheet with a header row.");
-  return { fileName: meta.name ?? "VOR file", modifiedTime: meta.modifiedTime ?? null, sheetName: pick.name, headers: pick.headers, rows: pick.rows, loadedAt: Date.now() };
+  return { fileId, fileName: meta.name ?? "VOR file", modifiedTime: meta.modifiedTime ?? null, sheetName: pick.name, headers: pick.headers, rows: pick.rows, loadedAt: Date.now() };
 }
 
 /** The VOR rows, re-read from Drive at most every 10 minutes (and only downloaded again when the file changed). */
