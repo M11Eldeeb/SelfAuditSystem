@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { docsFetch, DocsError } from "@/lib/documents/drive-docs";
 
 /** The VOR parts tracker (an Excel file on Google Drive, read with the documents' Google connection). */
-export const VOR_FILE_ID = "1GEoPyrXrVli_w5cUaHz3WIb8PY_R-oU_";
+export const VOR_FILE_ID = "1vlDZ68EV38KMLX_iJL9dTYtr6S-trION";
 const API = "https://www.googleapis.com/drive/v3/files";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const TTL = 10 * 60_000;
