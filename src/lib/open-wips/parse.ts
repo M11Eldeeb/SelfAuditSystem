@@ -122,6 +122,17 @@ export function parseOpenWips(values: unknown[][]): ParsedWip[] {
     if (idx >= 0) used.add(idx);
   }
   const get = (r: unknown[], k: keyof typeof H) => (col[k] >= 0 ? r[col[k]] : null);
+  // The Google Sheet writes text dates month-first (12/9/2026), the Autoline CSV day-first (28/01/2026): a date whose
+  // first part is over 12 shows the file is day-first, one whose second part is over 12 that it is month-first.
+  let dayFirst = 0;
+  let monthFirst = 0;
+  for (const r of values.slice(h + 1))
+    for (const k of ["received", "due_out"] as const) {
+      const m = String(get(r, k) ?? "").trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}/);
+      if (m && Number(m[1]) > 12) dayFirst++;
+      if (m && Number(m[2]) > 12) monthFirst++;
+    }
+  const mdy = monthFirst > dayFirst;
   const out = new Map<string, ParsedWip>();
   for (const r of values.slice(h + 1)) {
     const code = dealerCodeOf(String(get(r, "co") ?? ""));
@@ -135,8 +146,8 @@ export function parseOpenWips(values: unknown[][]): ParsedWip[] {
       wip_no: wip,
       job: str(get(r, "job")),
       in_out: str(get(r, "in_out"))?.toUpperCase() ?? null,
-      received: toDay(get(r, "received")),
-      due_out: toDay(get(r, "due_out")),
+      received: toDay(get(r, "received"), mdy),
+      due_out: toDay(get(r, "due_out"), mdy),
       invoiceable: num(get(r, "invoiceable")),
       wip_parts: num(get(r, "wip_parts")),
       wip_labour: num(get(r, "wip_labour")),

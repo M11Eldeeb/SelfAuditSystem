@@ -5,43 +5,25 @@ import { getThroughput, type ThroughputData } from "@/app/actions/throughput";
 import { Panel, fmtDate, fmtInt } from "@/components/dashboard/ui";
 import { Kpi } from "@/components/complaints/shared";
 
-type Day = { day: string; received: number | null; released: number | null; cash: number; warranty: number; internal: number; inWorkshop: number | null };
+type Day = { day: string; received: number | null; released: number | null; cash: number; warranty: number; inWorkshop: number | null };
 
-/**
- * Cars received, released and in the workshop per day. Received is worked out per branch: in the workshop at the end of
- * the day - at the end of the previous imported day + released in between (a car in and out the same day counts both).
- */
+/** The branches' days added up (all branches, or the one picked). */
 function perDay(data: ThroughputData, branch: string): Day[] {
-  const rows = data.days.filter((d) => branch === "all" || d.branch === branch);
-  const branches = [...new Set(rows.map((r) => r.branch))];
   const days = new Map<string, Day>();
-  const at = (day: string) => {
-    let d = days.get(day);
+  for (const r of data.days) {
+    if (branch !== "all" && r.branch !== branch) continue;
+    let d = days.get(r.day);
     if (!d) {
-      d = { day, received: null, released: 0, cash: 0, warranty: 0, internal: 0, inWorkshop: null };
-      days.set(day, d);
+      d = { day: r.day, received: null, released: 0, cash: 0, warranty: 0, inWorkshop: null };
+      days.set(r.day, d);
     }
-    return d;
-  };
-  for (const b of branches) {
-    const list = rows.filter((r) => r.branch === b);
-    let prev: number | null = null;
-    let outSince = 0;
-    for (const r of list) {
-      const d = at(r.day);
-      d.released = (d.released ?? 0) + r.released;
-      d.cash += r.cash;
-      d.warranty += r.warranty;
-      d.internal += r.internal;
-      outSince += r.released;
-      if (r.inWorkshop == null) continue;
-      d.inWorkshop = (d.inWorkshop ?? 0) + r.inWorkshop;
-      // Only once invoices are there for the whole gap (before that "released" is unknown).
-      if (prev != null && data.since && r.day > data.since && data.until && r.day <= data.until) d.received = (d.received ?? 0) + Math.max(0, r.inWorkshop - prev + outSince);
-      prev = r.inWorkshop;
-      outSince = 0;
-    }
+    d.released = (d.released ?? 0) + r.released;
+    d.cash += r.cash;
+    d.warranty += r.warranty;
+    if (r.received != null) d.received = (d.received ?? 0) + r.received;
+    if (r.inWorkshop != null) d.inWorkshop = (d.inWorkshop ?? 0) + r.inWorkshop;
   }
+  // The invoice report comes the next morning: no released count yet after its newest day.
   for (const d of days.values()) if (!data.until || d.day > data.until) d.released = null;
   return [...days.values()].filter((d) => !data.since || d.day >= data.since).sort((a, b) => b.day.localeCompare(a.day));
 }
@@ -109,7 +91,7 @@ export function ThroughputPanel({ branch }: { branch: string }) {
         <Kpi label="Received a day" value={inAvg == null ? "-" : inAvg.toFixed(1)} sub={`average of ${working.length} working days`} />
         <Kpi label="Released a day" value={outAvg == null ? "-" : outAvg.toFixed(1)} sub="cash invoice, or the WIP closed" />
         <Kpi label="In the workshop now" value={now == null ? "-" : fmtInt(now)} sub="open WIPs at the last import" />
-        <Kpi label="Partly invoiced" value={fmtInt(partly)} sub="warranty / internal invoiced, cash still open - still in" />
+        <Kpi label="Partly invoiced" value={fmtInt(partly)} sub="warranty invoiced, cash still open - still in" />
       </div>
       {!shown.length ? (
         <p className="py-6 text-center text-sm text-[#6e6e73]">No days in this range.</p>
@@ -123,7 +105,6 @@ export function ThroughputPanel({ branch }: { branch: string }) {
                 <th className="py-2 pr-3 text-right font-medium">Released</th>
                 <th className="hidden py-2 pr-3 text-right font-medium sm:table-cell">Cash</th>
                 <th className="hidden py-2 pr-3 text-right font-medium sm:table-cell">Warranty</th>
-                <th className="hidden py-2 pr-3 text-right font-medium sm:table-cell">Internal</th>
                 <th className="py-2 pr-3 text-right font-medium">In workshop</th>
                 <th className="w-[30%] py-2 font-medium">
                   <span className="text-[#1d1d1f]">■</span> in <span className="text-[#c4121a]">■</span> out
@@ -140,7 +121,6 @@ export function ThroughputPanel({ branch }: { branch: string }) {
                   <td className="py-1.5 pr-3 text-right font-semibold">{d.released == null ? "-" : fmtInt(d.released)}</td>
                   <td className="hidden py-1.5 pr-3 text-right text-[#6e6e73] sm:table-cell">{d.released == null ? "-" : fmtInt(d.cash)}</td>
                   <td className="hidden py-1.5 pr-3 text-right text-[#6e6e73] sm:table-cell">{d.released == null ? "-" : fmtInt(d.warranty)}</td>
-                  <td className="hidden py-1.5 pr-3 text-right text-[#6e6e73] sm:table-cell">{d.released == null ? "-" : fmtInt(d.internal)}</td>
                   <td className="py-1.5 pr-3 text-right">{d.inWorkshop == null ? "-" : fmtInt(d.inWorkshop)}</td>
                   <td className="py-1.5">
                     <div className="space-y-0.5">
@@ -155,8 +135,10 @@ export function ThroughputPanel({ branch }: { branch: string }) {
         </div>
       )}
       <p className="mt-3 text-[12px] text-[#6e6e73]">
-        Released: a car is out on its cash invoice day (KH9 / MG5). With no cash part, on its last invoice once the WIP has left the open-WIP report. Received: in the workshop
-        today − the day before + released today. &quot;-&quot;: the open-WIP report was not imported that day. Invoices {data.since ? fmtDate(data.since) : "-"} to {data.until ? fmtDate(data.until) : "-"} (the report comes the next morning).
+        Each car counted once a day (VIN); internal WIPs left out. Released: the first cash invoice (KH9 / MG5); a warranty WIP with no cash part on its last invoice
+        once it has left the open-WIP report - checked against Riyadh Al Saleh&apos;s gate passes for November (993 out, 988 here; a day can differ when the car
+        is invoiced one day and collected the next). Received: the WIP&apos;s received date in the open-WIP report, from {fmtDate(data.receivedFrom)}. Invoices{" "}
+        {data.since ? fmtDate(data.since) : "-"} to {data.until ? fmtDate(data.until) : "-"} (the report comes the next morning).
       </p>
     </Panel>
   );
