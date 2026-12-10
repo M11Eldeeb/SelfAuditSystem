@@ -25,6 +25,7 @@ const COLS: Col[] = [
   { header: "Condition since", width: 15, date: true, value: (r) => date(r.condition_at) },
   { header: "With customer", width: 24, value: (r) => r.loan?.customer_name },
   { header: "Agreement", width: 17, value: (r) => r.loan?.ref },
+  { header: "WIP number", width: 12, value: (r) => r.loan?.wip_no },
   { header: "Service advisor", width: 22, value: (r) => r.loan?.advisor_name },
   { header: "On loan since", width: 14, date: true, value: (r) => date(r.loan?.handed_over_at) },
   { header: "Agreement expiry", width: 16, date: true, value: (r) => date(r.loan?.expires_at) },

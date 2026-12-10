@@ -637,7 +637,7 @@ export function OpenWipsView() {
             {data.scope === "all" ? "All branches" : data.scope} · open work in
             progress from Autoline - an invoiced WIP leaves the report.
             {data.lastImport
-              ? ` Updated ${fmtDate(data.lastImport.at)} ${new Date(data.lastImport.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })} (${data.lastImport.source === "upload" ? "uploaded file" : "Google Sheet"}).`
+              ? ` Updated ${fmtDate(data.lastImport.at)} ${new Date(data.lastImport.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" })} (${data.lastImport.source === "upload" ? `file uploaded${data.lastImport.by ? ` by ${data.lastImport.by}` : ""}` : "Google Sheet"}).`
               : " Not imported yet."}
           </p>
         </div>
@@ -1285,7 +1285,7 @@ export function OpenWipsView() {
                           <CommentsCell
                             w={w}
                             userId={data.userId}
-                            isOfficer={data.canImport}
+                            isOfficer={data.isOfficer}
                             onChange={(comments) =>
                               setData((d) =>
                                 d

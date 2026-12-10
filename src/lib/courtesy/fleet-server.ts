@@ -143,7 +143,7 @@ export async function sheetVehicleStatus(): Promise<Map<string, string>> {
 /** A sheet status that means the car is out with a customer. */
 export const SHEET_ON_LOAN = /on ?loan|loaned|in ?use|rented|with (the )?customer|مؤجر|مع العميل/i;
 
-export type OpenLoan = { source?: "portal" | "sheet"; id: string; ref: string; customer_name: string; advisor_name: string | null; handed_over_at: string | null; expires_at: string | null; mileage_out: number | null; vehicle_id: string | null; vehicle_plate: string | null };
+export type OpenLoan = { source?: "portal" | "sheet"; id: string; ref: string; wip_no?: string | null; customer_name: string; advisor_name: string | null; handed_over_at: string | null; expires_at: string | null; mileage_out: number | null; vehicle_id: string | null; vehicle_plate: string | null };
 export type OpenTransfer = { id: string; vehicle_id: string; from_branch: string; to_branch: string; reason: string | null; status: TransferStatus; requested_by_name: string | null; requested_at: string; sent_at: string | null };
 export type FleetRow = Vehicle & { branchName: string | null; loan: OpenLoan | null; transfer: OpenTransfer | null; service: ReturnType<typeof serviceState> };
 
@@ -153,7 +153,7 @@ export async function loadFleet(branchId: string | null): Promise<{ rows: FleetR
   if (branchId) vq = vq.eq("branch_id", branchId);
   const [{ data: vs }, { data: loans }, { data: trs }, { data: branches }, sheetLoans, sheetStatus] = await Promise.all([
     vq,
-    agreementsTable().select("id, ref, customer_name, advisor_name, handed_over_at, expires_at, mileage_out, vehicle_id, vehicle_plate").eq("status", "open"),
+    agreementsTable().select("id, ref, wip_no, customer_name, advisor_name, handed_over_at, expires_at, mileage_out, vehicle_id, vehicle_plate").eq("status", "open"),
     transfersTable().select("*").in("status", ["requested", "sent"]),
     createAdminClient().from("self_audit_branches").select("id, name, code, queue_code").order("name"),
     sheetOpenLoans(),
@@ -174,7 +174,7 @@ export async function loadFleet(branchId: string | null): Promise<{ rows: FleetR
     // unless the old application gave the car out again after that.
     const outAt = agreement?.out ? Date.parse(agreement.out) : NaN;
     if (v.condition === "available" && v.condition_at && !(outAt > Date.parse(v.condition_at))) return null;
-    return { source: "sheet", id: "", ref: agreement?.agreement || "Sheet", customer_name: agreement?.customer || "On loan (sheet)", advisor_name: "other application", handed_over_at: agreement?.out || null, expires_at: null, mileage_out: null, vehicle_id: v.id, vehicle_plate: v.plate };
+    return { source: "sheet", id: "", ref: agreement?.agreement || "Sheet", wip_no: agreement?.wip || null, customer_name: agreement?.customer || "On loan (sheet)", advisor_name: "other application", handed_over_at: agreement?.out || null, expires_at: null, mileage_out: null, vehicle_id: v.id, vehicle_plate: v.plate };
   };
   const loanList = (loans ?? []) as OpenLoan[];
   const transfers = (trs ?? []) as OpenTransfer[];

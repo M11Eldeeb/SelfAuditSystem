@@ -2,10 +2,11 @@
 
 import ExcelJS from "exceljs";
 import { refuseNonReception } from "@/lib/reception";
-import { requireAnyViewer, requireRole } from "@/lib/auth";
+import { requireAnyViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { importOpenWipsFromSheet, saveOpenWips, type OpenWipsImportResult } from "@/lib/open-wips/import";
 import { parseOpenWips } from "@/lib/open-wips/parse";
+import { csvRows, csvText } from "@/lib/open-wips/csv";
 import { agreementOpen, loadCourtesy, wipKey } from "@/lib/courtesy/sheet";
 import { branchResolver } from "@/lib/courtesy/branches";
 import { vorByWip, type VorLine } from "@/lib/vor/sheet";
@@ -62,6 +63,8 @@ export type OpenWipsData = {
   /** The signed-in user (to delete his own comments). */
   userId: string;
   canImport: boolean;
+  /** A warranty officer (removes anyone's comment). */
+  isOfficer: boolean;
   /** A manager (view only): no per-branch table. */
   managerView: boolean;
   today: string;
@@ -235,7 +238,8 @@ export async function getOpenWips(): Promise<OpenWipsData> {
     scope: own ? branchName(own, "Your branch") : "all",
     canEdit: !user.viewOnly,
     userId: user.id,
-    canImport: user.role === "officer" && !user.viewOnly,
+    canImport: canUploadWips(user),
+    isOfficer: user.role === "officer" && !user.viewOnly,
     managerView: user.managerKind === "manager" || user.managerKind === "service_manager",
     today: todayKsa(),
   };
@@ -275,10 +279,11 @@ export async function deleteWipComment(id: string): Promise<{ error?: string }> 
   return error ? { error: error.message } : {};
 }
 
-/** Officers: read the Google Sheet now. */
+/** Officers and managers: read the Google Sheet now. */
 export async function refreshOpenWips(): Promise<OpenWipsImportResult> {
-  const officer = await requireRole("officer");
-  return importOpenWipsFromSheet(officer.full_name ?? officer.email);
+  const user = await requireAnyViewer([...VIEWERS]);
+  if (!canUploadWips(user)) return { error: "Only the warranty officers and the managers refresh the report." };
+  return importOpenWipsFromSheet(user.full_name ?? user.email);
 }
 
 function cellValue(v: ExcelJS.CellValue): unknown {
@@ -294,34 +299,28 @@ function cellValue(v: ExcelJS.CellValue): unknown {
   return v;
 }
 
-/** Officers: the same report uploaded as an Excel (.xlsx) or CSV file - the FF3 tab, or the first one. */
+/** Who uploads the report: the warranty officers and the managers (manager, national manager, service manager). */
+function canUploadWips(user: { role: string; viewOnly?: boolean; pageViewOnly?: boolean; managerKind?: string }) {
+  if (user.pageViewOnly) return false;
+  return (user.role === "officer" && !user.viewOnly) || !!user.managerKind;
+}
+
+/**
+ * Officers and managers: the report uploaded as an Excel (.xlsx) or CSV file (FF3, or the longer FF4 - the columns are
+ * found by name; the FF3 tab, or the first one). It replaces what everyone sees for the branches in the file.
+ */
 export async function uploadOpenWips(form: FormData): Promise<OpenWipsImportResult> {
-  const officer = await requireRole("officer");
+  const officer = await requireAnyViewer([...VIEWERS]);
+  if (!canUploadWips(officer)) return { error: "Only the warranty officers and the managers upload the report." };
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose a file." };
   if (file.size > 25 * 1024 * 1024) return { error: "The file must be under 25 MB." };
   let values: unknown[][];
   try {
     if (/\.csv$/i.test(file.name)) {
-      const text = await file.text();
-      values = text.split(/\r?\n/).map((line) => {
-        const out: string[] = [];
-        let cur = "";
-        let q = false;
-        for (let i = 0; i < line.length; i++) {
-          const c = line[i];
-          if (c === '"' && line[i + 1] === '"' && q) {
-            cur += '"';
-            i++;
-          } else if (c === '"') q = !q;
-          else if (c === "," && !q) {
-            out.push(cur);
-            cur = "";
-          } else cur += c;
-        }
-        out.push(cur);
-        return out;
-      });
+      values = csvRows(csvText(new Uint8Array(await file.arrayBuffer())));
+    } else if (!/\.xlsx$/i.test(file.name)) {
+      return { error: "Upload the report as .xlsx or .csv." };
     } else {
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(await file.arrayBuffer());

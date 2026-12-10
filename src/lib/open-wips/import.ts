@@ -42,8 +42,10 @@ export async function saveOpenWips(rows: ParsedWip[], source: "sheet" | "upload"
     const { error } = await admin.from("self_audit_open_wips").upsert(full.slice(i, i + 500), { onConflict: "key" });
     if (error) return { error: error.message };
   }
+  // A WIP of a branch in the report that is no longer in it was invoiced; branches not in the report keep theirs.
   const keep = new Set(rows.map((r) => r.key));
-  const gone = [...prev.keys()].filter((k) => !keep.has(k));
+  const inReport = new Set(rows.map((r) => r.dealer_code));
+  const gone = [...prev.keys()].filter((k) => !keep.has(k) && inReport.has(k.split("|")[0]));
   for (let i = 0; i < gone.length; i += 200) {
     const { error } = await admin.from("self_audit_open_wips").delete().in("key", gone.slice(i, i + 200));
     if (error) return { error: error.message };
@@ -58,7 +60,7 @@ export async function saveOpenWips(rows: ParsedWip[], source: "sheet" | "upload"
     c.count++;
     counts.set(k, c);
   }
-  await admin.from("self_audit_open_wip_daily").delete().eq("day", today);
+  await admin.from("self_audit_open_wip_daily").delete().eq("day", today).in("dealer_code", [...inReport]);
   const { error: dailyError } = await admin.from("self_audit_open_wip_daily").insert([...counts.values()]);
   if (dailyError) return { error: dailyError.message };
 
