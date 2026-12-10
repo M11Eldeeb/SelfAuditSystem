@@ -5,6 +5,7 @@ import { ScrollActivity } from "@/components/scroll-activity";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/site";
 import { ViewAsBanner } from "@/components/view-as-banner";
+import { UpdateBanner } from "@/components/update-banner";
 import { WelcomeIntro } from "@/components/welcome-intro";
 import { WELCOME_INIT_SCRIPT } from "@/components/welcome-intro-script";
 
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ScrollActivity />
         {children}
         <ViewAsBanner />
+        <UpdateBanner />
       </body>
     </html>
   );

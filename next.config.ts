@@ -14,6 +14,9 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Each Vercel deployment has its own id: a page from an older one reloads on its next navigation instead of calling
+  // server actions that no longer exist.
+  deploymentId: process.env.VERCEL_DEPLOYMENT_ID || undefined,
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
