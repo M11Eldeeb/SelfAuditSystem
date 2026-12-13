@@ -21,6 +21,7 @@ import {
   ticketOpenWips,
   ticketQcFindings,
   takeHandedOver,
+  cancelByCustomer,
   transferToAdvisor,
   transferToManager,
   type DeskAdvisor,
@@ -345,7 +346,18 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
               <p className="mb-3 text-xs text-neutral-500">Completed without the WIP number. Add it once the job card is opened in the system.</p>
               <ul className="space-y-2">
                 {board.wipPending.map((tk) => (
-                  <WipPendingRow key={tk.id} tk={tk} manager={manager} busy={busy === tk.id} canEdit={manager ? board.canManage : true} onSave={(wip) => run(tk.id, () => setTicketWip(tk.id, wip), `WIP ${wip} added to ${tk.ticket_number}.`)} />
+                  <WipPendingRow
+                    key={tk.id}
+                    tk={tk}
+                    manager={manager}
+                    busy={busy === tk.id}
+                    canEdit={manager ? board.canManage : true}
+                    onSave={(wip) => run(tk.id, () => setTicketWip(tk.id, wip), `WIP ${wip} added to ${tk.ticket_number}.`)}
+                    onCancelled={() => {
+                      const why = askCancel(tk);
+                      if (why !== null) void run(tk.id, () => cancelByCustomer(tk.id, why), `${tk.ticket_number} cancelled by the customer.`);
+                    }}
+                  />
                 ))}
               </ul>
             </div>
@@ -465,6 +477,10 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
                 onTransfer={() => setHanding(tk)}
                 onCheck={(ok) => run(tk.id, () => checkAppointment(tk.id, ok), ok ? "Appointment verified." : "Now a walk-in.")}
                 onRecall={() => run(tk.id, () => returnToQueue(tk.id), "Back in the queue.")}
+                onCancelled={() => {
+                  const why = askCancel(tk);
+                  if (why !== null) void run(tk.id, () => cancelByCustomer(tk.id, why), `${tk.ticket_number} cancelled by the customer.`);
+                }}
               />
             ))
           )}
@@ -599,6 +615,7 @@ function Session({
   onHold,
   onTransfer,
   onRecall,
+  onCancelled,
   onCheck,
 }: {
   tk: QueueTicket;
@@ -609,6 +626,7 @@ function Session({
   onHold: () => void;
   onTransfer: () => void;
   onRecall: () => void;
+  onCancelled: () => void;
   onCheck: (ok: boolean) => void;
 }) {
   const [notes, setNotes] = useState(tk.notes ?? "");
@@ -715,6 +733,9 @@ function Session({
         )}
         <button type="button" onClick={onRecall} disabled={off} className={ghost} title="Put the customer back at the end of the line">
           ↩ Back to queue
+        </button>
+        <button type="button" onClick={onCancelled} disabled={off} className={`${ghost} text-red-700`} title="The customer cancelled - nothing was done, no WIP">
+          ✖ Customer cancelled
         </button>
       </div>
     </div>
@@ -1132,8 +1153,28 @@ function CompleteDialog({ tk, parts, lounge = false, onCancel, onDone }: { tk: Q
   );
 }
 
-/** A customer completed without the WIP number: type it once the job card is opened. */
-function WipPendingRow({ tk, manager, busy, canEdit, onSave }: { tk: QueueTicket; manager: boolean; busy: boolean; canEdit: boolean; onSave: (wip: string) => void }) {
+/** "Customer cancelled": confirm, with an optional reason. null = not cancelled. */
+function askCancel(tk: QueueTicket): string | null {
+  const why = window.prompt(`${tk.ticket_number} · ${tk.customer_name}\nThe customer cancelled and nothing was done (no WIP).\nReason (optional):`, "");
+  return why === null ? null : why;
+}
+
+/** A customer completed without the WIP number: type it once the job card is opened (or mark that they cancelled). */
+function WipPendingRow({
+  tk,
+  manager,
+  busy,
+  canEdit,
+  onSave,
+  onCancelled,
+}: {
+  tk: QueueTicket;
+  manager: boolean;
+  busy: boolean;
+  canEdit: boolean;
+  onSave: (wip: string) => void;
+  onCancelled: () => void;
+}) {
   const [wip, setWip] = useState("");
   const ok = /^\d{5}$/.test(wip);
   return (
@@ -1160,6 +1201,9 @@ function WipPendingRow({ tk, manager, busy, canEdit, onSave }: { tk: QueueTicket
           <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 5))} dir="ltr" inputMode="numeric" placeholder="WIP" className="h-9 w-24 rounded-lg border border-neutral-200 bg-white px-2 text-sm outline-none focus:border-brand" />
           <button type="submit" disabled={!ok || busy} className="h-9 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40">
             Save
+          </button>
+          <button type="button" disabled={busy} onClick={onCancelled} className="h-9 rounded-lg px-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40" title="The customer cancelled - nothing was done, no WIP">
+            Cancelled
           </button>
         </form>
       )}

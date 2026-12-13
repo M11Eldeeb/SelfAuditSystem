@@ -320,6 +320,27 @@ export async function completeTicket(ticketId: string, wipNumber: string, lounge
   return update(a, ticketId, ["called", "in_service"], { status: "completed", closed_at: now, ...(lounge ? { lounge_at: now } : {}), ...(wip ? { wip_number: wip } : {}) });
 }
 
+/**
+ * The customer cancelled and nothing was done (no job card, so no WIP number): the ticket is closed as cancelled - from
+ * the advisor's desk while with them, or from "WIP number to add" after it was completed without one.
+ */
+export async function cancelByCustomer(ticketId: string, reason: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk) return { error: "Ticket not found." };
+  const why = String(reason ?? "").trim().slice(0, 300);
+  const notes = [tk.notes?.trim(), `Cancelled by the customer${why ? `: ${why}` : ""} (${meName(a)})`].filter(Boolean).join("\n");
+  if (tk.status === "completed") {
+    if (tk.wip_number) return { error: "This customer has a WIP number - the job was opened." };
+    if (a.role !== "manager" && tk.advisor_id !== a.user.id) return { error: "Only their advisor or the manager can change this." };
+    const { data, error } = await createAdminClient().from("self_audit_queue_tickets").update({ status: "cancelled", lounge_left_at: tk.lounge_at ? new Date().toISOString() : tk.lounge_left_at, notes }).eq("id", ticketId).eq("status", "completed").is("wip_number", null).select("id");
+    if (error) return { error: error.message };
+    return data?.length ? {} : { error: "This ticket has already moved on." };
+  }
+  return update(a, ticketId, ["called", "in_service"], { status: "cancelled", closed_at: new Date().toISOString(), notes });
+}
+
 /** The WIP number of a service customer completed without it, once the job card is opened. Their advisor or a manager. */
 export async function setTicketWip(ticketId: string, wipNumber: string): Promise<{ error?: string }> {
   const a = await access();
