@@ -16,7 +16,7 @@ import {
   type ManualStep,
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
-import { MANUAL_ROLES, manualRoleLabel } from "@/lib/manual/roles";
+import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
 /** Suggested categories (any other can be typed). */
@@ -272,6 +272,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
                 {s.hidden && <p className="text-[13px] italic text-[#8e8e93]">The details of this step are for {s.onlyFor?.map(manualRoleLabel).join(", ")} only.</p>}
                 {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
                 <MediaGrid list={s.media} />
+                {s.tool === "warranty_start" && <WarrantyStartTool />}
                 {!!s.branches?.length && <Choices branches={s.branches} index={i} steps={m.steps} />}
               </div>
             </div>
@@ -279,6 +280,46 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
         ))}
       </ol>
     </article>
+  );
+}
+
+/** Type the ATA and the invoice date: the corrected warranty start date. */
+function WarrantyStartTool() {
+  const [ata, setAta] = useState("");
+  const [inv, setInv] = useState("");
+  const r = ata && inv ? warrantyStartDate(ata, inv) : null;
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+  const input = "h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-[14px] outline-none focus:border-[#c4121a]";
+  return (
+    <div className="space-y-3 rounded-xl bg-emerald-50/60 p-3 ring-1 ring-emerald-200 print:hidden">
+      <div className="text-[13px] font-bold text-emerald-900">🧮 Warranty start date calculator</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block space-y-1 text-[12px] font-semibold text-[#3a3a3c]">
+          ATA (arrival date)
+          <input type="date" value={ata} onChange={(e) => setAta(e.target.value)} className={input} />
+        </label>
+        <label className="block space-y-1 text-[12px] font-semibold text-[#3a3a3c]">
+          Invoice date (sale)
+          <input type="date" value={inv} onChange={(e) => setInv(e.target.value)} className={input} />
+        </label>
+      </div>
+      {r &&
+        (inv < ata ? (
+          <p className="text-[13px] font-medium text-red-700">The invoice date is before the ATA - check the dates.</p>
+        ) : (
+          <div className="rounded-lg bg-white p-3 ring-1 ring-emerald-200">
+            <div className="text-[12px] text-[#6e6e73]">Warranty start date after correction</div>
+            <div className="text-xl font-bold text-emerald-900">
+              {day(r.start)} <span className="text-[13px] font-medium text-[#6e6e73]">({r.start})</span>
+            </div>
+            <p className="mt-1 text-[12px] text-[#3a3a3c]">
+              {r.within
+                ? `Sold within 12 months of the ATA (before ${day(r.limit)}): the warranty starts on the invoice date.`
+                : `Sold more than 12 months after the ATA: the warranty starts 12 months after the ATA (${day(r.limit)}).`}
+            </p>
+          </div>
+        ))}
+    </div>
   );
 }
 
@@ -628,6 +669,17 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
                   {MANUAL_ROLES.map((r) => (
                     <option key={r.key} value={r.key}>
                       {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
+                Calculator
+                <select value={s.tool ?? ""} onChange={(e) => setStep(i, { tool: e.target.value })} className="rounded-lg border border-neutral-300 bg-white px-2 py-1 text-[12px]">
+                  <option value="">None</option>
+                  {MANUAL_TOOLS.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label}
                     </option>
                   ))}
                 </select>

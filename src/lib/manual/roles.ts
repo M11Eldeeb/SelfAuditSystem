@@ -24,3 +24,24 @@ export function seesStep(step: { onlyFor?: string[] | null }, portalRole: string
   const mine = manualRolesOf(portalRole);
   return step.onlyFor.some((k) => mine.includes(k));
 }
+
+/** Calculators a step can show (the reader types the inputs and gets the answer). */
+export const MANUAL_TOOLS: { key: string; label: string }[] = [{ key: "warranty_start", label: "Warranty start date (ATA + invoice date)" }];
+
+/**
+ * The corrected warranty start date: sold within 12 months of the ATA, the invoice date; sold later, the day 12 months
+ * after the ATA (ATA 2024-01-01 → 2025-01-01). Dates as YYYY-MM-DD.
+ */
+export function warrantyStartDate(ata: string, invoice: string): { start: string; within: boolean; limit: string } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const a = m.exec(ata);
+  if (!a || !m.test(invoice)) return null;
+  const y = Number(a[1]) + 1;
+  const mo = Number(a[2]);
+  // 29 Feb + 12 months: 1 March of the next year (no 29 Feb there).
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const day = Number(a[3]);
+  const limit = day > last ? `${y}-${String(mo + 1).padStart(2, "0")}-01` : `${y}-${a[2]}-${a[3]}`;
+  const within = invoice < limit;
+  return { start: within ? invoice : limit, within, limit };
+}

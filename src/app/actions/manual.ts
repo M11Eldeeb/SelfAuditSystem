@@ -6,7 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
-import { MANUAL_ROLES, seesStep } from "@/lib/manual/roles";
+import { MANUAL_ROLES, MANUAL_TOOLS, seesStep } from "@/lib/manual/roles";
 import { MANUAL_BRANCH_DEPTH, MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
@@ -30,6 +30,8 @@ export type ManualStep = {
   who?: string;
   /** Only these roles see the step's details (empty: everyone). Others see its title and who does it. */
   onlyFor?: string[];
+  /** A calculator shown in the step (MANUAL_TOOLS key), e.g. "warranty_start". */
+  tool?: string;
   /** Set by the server: the details are hidden from this reader. */
   hidden?: boolean;
 };
@@ -186,8 +188,9 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     media: cleanMedia(s.media),
     branches: cleanBranches(s.branches, 1),
     who: ROLE_KEYS.has(String(s.who)) ? String(s.who) : "",
+    tool: MANUAL_TOOLS.some((t) => t.key === s.tool) ? String(s.tool) : "",
     onlyFor: [...new Set((Array.isArray(s.onlyFor) ? s.onlyFor : []).map(String).filter((k) => ROLE_KEYS.has(k)))],
-  })).filter((s) => s.title || s.body || s.media.length || s.branches.length);
+  })).filter((s) => s.title || s.body || s.media.length || s.branches.length || s.tool);
   const row = {
     title,
     category: String(input.category ?? "").trim().slice(0, 80) || "General",
