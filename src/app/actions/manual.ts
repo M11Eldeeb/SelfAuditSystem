@@ -1,20 +1,23 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { requireAnyUser, type CurrentUser } from "@/lib/auth";
+import { headers } from "next/headers";
+import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { MANUAL_PAGE } from "@/lib/page-access";
+import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
+import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
+import { MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualMedia } from "@/lib/manual/server";
 
 /**
  * Warranty Manual (migration 0227): how-to guides for the warranty operations. Warranty officers write them; other roles
  * and people see them once the officers open the page to them on Page access ("View only" reads, "View & edit" also writes).
+ * Photos, videos and files are kept in Google Drive (Warranty Documents / Warranty Manual) and shown through
+ * /api/manual/file/<Drive id>.
  */
-const BUCKET = "warranty-manuals";
-const MAX_BYTES = 50 * 1024 * 1024;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const manuals = () => (createAdminClient() as any).from("self_audit_manuals");
 
-export type ManualMedia = { path: string; kind: "image" | "video" | "file"; name: string; url?: string };
+export type { ManualMedia };
 export type ManualStep = { id: string; title: string; body: string; media: ManualMedia[] };
 export type Manual = {
   id: string;
@@ -46,21 +49,13 @@ type Row = {
   updated_at: string;
 };
 
-/** What this person may do here: officers write; others as the officers set the page for them (hidden until opened). */
-function rightsOf(user: CurrentUser): { view: boolean; edit: boolean } {
-  const blocked = !!user.viewedBy || !!user.managerKind || !!user.viewOnly;
-  if (user.role === "officer") return { view: true, edit: !blocked };
-  const level = user.pageAccess?.[MANUAL_PAGE] ?? "edit";
-  return { view: level !== "hidden", edit: level === "edit" && !blocked };
-}
-
 async function rights() {
   const user = await requireAnyUser();
-  return { user, ...rightsOf(user) };
+  return { user, ...manualRights(user) };
 }
 
 const missing = (m: string) => /relation|does not exist|schema cache/i.test(m);
-const allMedia = (r: Pick<Row, "steps" | "media">) => [...(r.media ?? []), ...(r.steps ?? []).flatMap((s) => s.media ?? [])];
+const allMedia = allManualMedia;
 
 export async function getManualList(): Promise<{ items: ManualListItem[]; canEdit: boolean; error?: string }> {
   const r = await rights();
@@ -88,7 +83,7 @@ export async function getManualList(): Promise<{ items: ManualListItem[]; canEdi
   return { items, canEdit: r.edit };
 }
 
-/** One guide, with short-lived links (2 hours) to its photos, videos and files. */
+/** One guide, with links to its photos, videos and files. */
 export async function getManual(id: string): Promise<{ manual?: Manual; error?: string }> {
   const r = await rights();
   if (!r.view) return { error: "The Warranty Manual is not open to you." };
@@ -96,13 +91,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
   if (error) return { error: error.message };
   const m = data as Row | null;
   if (!m || (!m.published && !r.edit)) return { error: "This guide is not there any more." };
-  const paths = allMedia(m).map((x) => x.path);
-  const urls = new Map<string, string>();
-  if (paths.length) {
-    const { data: signed } = await createAdminClient().storage.from(BUCKET).createSignedUrls(paths, 7200);
-    for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
-  }
-  const withUrl = (list: ManualMedia[] | null) => (list ?? []).map((x) => ({ ...x, url: urls.get(x.path) }));
+  const withUrl = (list: ManualMedia[] | null) => (list ?? []).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
   return {
     manual: {
       id: m.id,
@@ -123,20 +112,32 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
 const KINDS = new Set(["image", "video", "file"]);
 const cleanMedia = (list: unknown): ManualMedia[] =>
   (Array.isArray(list) ? list : [])
-    .filter((x): x is ManualMedia => !!x && typeof x.path === "string" && x.path.startsWith("manuals/") && KINDS.has(x.kind))
+    .filter((x): x is ManualMedia => !!x && typeof x.id === "string" && /^[\w-]{10,100}$/.test(x.id) && KINDS.has(x.kind))
     .slice(0, 30)
-    .map((x) => ({ path: x.path, kind: x.kind, name: String(x.name ?? "").slice(0, 200) }));
+    .map((x) => ({ id: x.id, kind: x.kind, name: String(x.name ?? "").slice(0, 200), mime: String(x.mime ?? "").slice(0, 120) }));
 
-/** Uploads go straight from the browser to storage: a one-time upload link for one file. */
-export async function manualUploadUrl(fileName: string, size: number): Promise<{ path?: string; token?: string; error?: string }> {
+/** Files new to a guide must be ones uploaded to the manual's Drive folder (not any Drive file by its id). */
+async function onlyManualFiles(ids: string[]): Promise<string | null> {
+  if (!ids.length) return null;
+  const folder = await manualFolder();
+  const infos = await Promise.all(ids.map((id) => driveFileInfo(id)));
+  return infos.every((f) => f && !f.trashed && f.parents.includes(folder)) ? null : "A file is not in the manual's Google Drive folder - add it again.";
+}
+
+/** Uploads go straight from the browser to Google Drive: a resumable upload session for one file. */
+export async function manualUploadSession(fileName: string, mimeType: string, size: number): Promise<{ url?: string; error?: string }> {
   const r = await rights();
   if (!r.edit) return { error: "Only the people who write the manual add files." };
-  if (size > MAX_BYTES) return { error: "A file can be up to 50 MB - shorten or compress the video." };
-  const ext = (fileName.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "bin").toLowerCase();
-  const path = `manuals/${randomUUID()}.${ext}`;
-  const { data, error } = await createAdminClient().storage.from(BUCKET).createSignedUploadUrl(path);
-  if (error || !data) return { error: /bucket/i.test(error?.message ?? "") ? "The Warranty Manual needs migration 0227 first." : (error?.message ?? "Could not prepare the upload.") };
-  return { path: data.path, token: data.token };
+  if (size > MANUAL_MAX_BYTES) return { error: "A file can be up to 500 MB - shorten or compress the video." };
+  const origin = (await headers()).get("origin");
+  if (!origin) return { error: "Please reload the page and try again." };
+  try {
+    const name = String(fileName).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim().slice(0, 150) || "file";
+    const url = await startDocsUpload({ parentId: await manualFolder(), name, mimeType: mimeType || "application/octet-stream", size, origin });
+    return { url };
+  } catch (e) {
+    return { error: e instanceof DocsError ? e.message : "Google Drive is not reachable - the documents' Google account may need connecting again." };
+  }
 }
 
 export async function saveManual(input: ManualInput): Promise<{ id?: string; error?: string }> {
@@ -162,15 +163,22 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     updated_at: new Date().toISOString(),
   };
 
+  let old: Row | null = null;
   if (input.id) {
-    const { data: old } = await manuals().select("steps, media").eq("id", input.id).maybeSingle();
-    if (!old) return { error: "This guide is not there any more." };
+    const { data } = await manuals().select("steps, media").eq("id", input.id).maybeSingle();
+    if (!data) return { error: "This guide is not there any more." };
+    old = data as Row;
+  }
+  const had = new Set(old ? allMedia(old).map((x) => x.id) : []);
+  const bad = await onlyManualFiles(allMedia(row).map((x) => x.id).filter((id) => !had.has(id))).catch(() => "Google Drive is not reachable - please try again.");
+  if (bad) return { error: bad };
+
+  if (input.id && old) {
     const { error } = await manuals().update(row).eq("id", input.id);
     if (error) return { error: error.message };
-    // Files taken out of the guide are deleted.
-    const keep = new Set(allMedia(row).map((x) => x.path));
-    const gone = allMedia(old as Row).map((x) => x.path).filter((p) => !keep.has(p));
-    if (gone.length) await createAdminClient().storage.from(BUCKET).remove(gone);
+    // Files taken out of the guide go to the Drive trash (recoverable there for 30 days).
+    const keep = new Set(allMedia(row).map((x) => x.id));
+    await trash(allMedia(old).map((x) => x.id).filter((id) => !keep.has(id)));
     return { id: input.id };
   }
   const { data, error } = await manuals().insert({ ...row, created_by_name: row.updated_by_name }).select("id").single();
@@ -185,19 +193,24 @@ export async function deleteManual(id: string): Promise<{ error?: string }> {
   if (!old) return {};
   const { error } = await manuals().delete().eq("id", id);
   if (error) return { error: error.message };
-  const paths = allMedia(old as Row).map((x) => x.path);
-  if (paths.length) await createAdminClient().storage.from(BUCKET).remove(paths);
+  await trash(allMedia(old as Row).map((x) => x.id));
   return {};
 }
 
-/** A file uploaded in the editor and then taken out before saving: deleted (only files no saved guide uses). */
-export async function discardManualFiles(paths: string[]): Promise<void> {
+async function trash(ids: string[]) {
+  await Promise.all(ids.map((id) => trashDriveFile(id).catch(() => undefined)));
+}
+
+/** Files uploaded in the editor and taken out before saving (or the editor left): to the Drive trash, if no guide uses them. */
+export async function discardManualFiles(ids: string[]): Promise<void> {
   const r = await rights();
   if (!r.edit) return;
-  const asked = (paths ?? []).filter((p) => typeof p === "string" && p.startsWith("manuals/")).slice(0, 50);
+  const asked = (ids ?? []).filter((id) => typeof id === "string" && /^[\w-]{10,100}$/.test(id)).slice(0, 50);
   if (!asked.length) return;
   const { data } = await manuals().select("steps, media");
-  const used = new Set(((data ?? []) as Row[]).flatMap((m) => allMedia(m).map((x) => x.path)));
-  const gone = asked.filter((p) => !used.has(p));
-  if (gone.length) await createAdminClient().storage.from(BUCKET).remove(gone);
+  const used = new Set(((data ?? []) as Row[]).flatMap((m) => allMedia(m).map((x) => x.id)));
+  const folder = await manualFolder().catch(() => null);
+  if (!folder) return;
+  const infos = await Promise.all(asked.filter((id) => !used.has(id)).map((id) => driveFileInfo(id)));
+  await trash(infos.filter((f) => f && f.parents.includes(folder)).map((f) => f!.id));
 }

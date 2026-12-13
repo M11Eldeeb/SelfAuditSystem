@@ -6,17 +6,16 @@ import {
   discardManualFiles,
   getManual,
   getManualList,
-  manualUploadUrl,
+  manualUploadSession,
   saveManual,
   type Manual,
   type ManualInput,
   type ManualListItem,
   type ManualMedia,
 } from "@/app/actions/manual";
-import { createClient } from "@/lib/supabase/client";
+import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
 
-const BUCKET = "warranty-manuals";
-const MAX_MB = 50;
+const MAX_MB = 500;
 /** Suggested categories (any other can be typed). */
 const CATEGORIES = ["Claims", "Warranty start date", "Warranty parts & scrap", "Campaigns & recalls", "Goodwill", "Documents & reports", "General"];
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -146,14 +145,14 @@ function MediaGrid({ list }: { list: ManualMedia[] }) {
     <div className="grid gap-3 sm:grid-cols-2">
       {list.map((m) =>
         m.kind === "image" ? (
-          <a key={m.path} href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-black/10">
+          <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-black/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={m.url} alt={m.name} className="max-h-80 w-full bg-neutral-50 object-contain" />
           </a>
         ) : m.kind === "video" ? (
-          <video key={m.path} src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />
+          <video key={m.id} src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />
         ) : (
-          <a key={m.path} href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-[13px] font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
+          <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-[13px] font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
             📄 <span className="truncate">{m.name}</span>
           </a>
         ),
@@ -233,30 +232,31 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
 }
 
 /** Upload files straight to storage (one-time links from the server); adds them to the list as they finish. */
-function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUploaded: (path: string) => void }) {
+function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUploaded: (id: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<string | null>(null);
   async function upload(files: FileList | null) {
     if (!files?.length) return;
-    const supabase = createClient();
     for (const [n, f] of [...files].entries()) {
       if (f.size > MAX_MB * 1024 * 1024) {
         setState(`${f.name} is over ${MAX_MB} MB - shorten or compress it.`);
         continue;
       }
-      setState(`Uploading ${n + 1} of ${files.length}: ${f.name}…`);
-      const r = await manualUploadUrl(f.name, f.size);
-      if (r.error || !r.path || !r.token) {
+      const label = `Uploading ${files.length > 1 ? `${n + 1} of ${files.length}: ` : ""}${f.name}`;
+      setState(`${label}…`);
+      const r = await manualUploadSession(f.name, f.type, f.size);
+      if (r.error || !r.url) {
         setState(r.error ?? "Could not upload.");
         return;
       }
-      const { error } = await supabase.storage.from(BUCKET).uploadToSignedUrl(r.path, r.token, f, { contentType: f.type || undefined });
-      if (error) {
-        setState(`${f.name}: ${error.message}`);
+      try {
+        const id = await uploadToSession(r.url, f, (sent) => setState(`${label} - ${fmtBytes(sent)} of ${fmtBytes(f.size)}`));
+        onUploaded(id);
+        onAdd({ id, kind: kindOf(f), name: f.name, mime: f.type || "application/octet-stream", url: URL.createObjectURL(f) });
+      } catch (e) {
+        setState(e instanceof Error ? e.message : `Could not upload ${f.name}.`);
         return;
       }
-      onUploaded(r.path);
-      onAdd({ path: r.path, kind: kindOf(f), name: f.name, url: URL.createObjectURL(f) });
     }
     setState(null);
   }
@@ -281,13 +281,13 @@ function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUp
   );
 }
 
-function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChange: (l: ManualMedia[]) => void; onUploaded: (path: string) => void }) {
+function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChange: (l: ManualMedia[]) => void; onUploaded: (id: string) => void }) {
   return (
     <div className="space-y-2">
       {list.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {list.map((m) => (
-            <div key={m.path} className="relative">
+            <div key={m.id} className="relative">
               {m.kind === "image" && m.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={m.url} alt={m.name} className="h-20 w-28 rounded-lg object-cover ring-1 ring-black/10" />
@@ -299,7 +299,7 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
                   {m.name}
                 </div>
               )}
-              <button type="button" onClick={() => onChange(list.filter((x) => x.path !== m.path))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[11px] font-bold text-white" aria-label={`Remove ${m.name}`}>
+              <button type="button" onClick={() => onChange(list.filter((x) => x.id !== m.id))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[11px] font-bold text-white" aria-label={`Remove ${m.name}`}>
                 ×
               </button>
             </div>
@@ -326,13 +326,13 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
     [steps[i], steps[j]] = [steps[j], steps[i]];
     set({ steps });
   };
-  const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => s.media)].map((f) => f.path));
+  const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => s.media)].map((f) => f.id));
   const leftOver = (x: ManualInput) => uploaded.current.filter((p) => !usedPaths(x).has(p));
 
   async function save() {
     setBusy(true);
     setError(null);
-    const strip = (l: ManualMedia[]) => l.map((x) => ({ path: x.path, kind: x.kind, name: x.name }));
+    const strip = (l: ManualMedia[]) => l.map((x) => ({ id: x.id, kind: x.kind, name: x.name, mime: x.mime }));
     const r = await saveManual({ ...m, requirements: m.requirements.filter((x) => x.trim()), media: strip(m.media), steps: m.steps.map((s) => ({ ...s, media: strip(s.media) })) });
     setBusy(false);
     if (r.error) return setError(r.error);
@@ -402,7 +402,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
 
       <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
         <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Photos, videos or files for the whole guide</h2>
-        <p className="text-[12px] text-[#6e6e73]">E.g. a full screen recording of the process, a form to fill. Up to {MAX_MB} MB a file.</p>
+        <p className="text-[12px] text-[#6e6e73]">E.g. a full screen recording of the process, a form to fill. Kept in Google Drive (Warranty Documents / Warranty Manual). Up to {MAX_MB} MB a file.</p>
         <MediaEdit list={m.media} onChange={(media) => set({ media })} onUploaded={onUploaded} />
       </section>
 
