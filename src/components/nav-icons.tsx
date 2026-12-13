@@ -35,6 +35,10 @@ const P: Record<string, string> = {
   tv: "M3 4.5h14v9H3zM7 16.5h6M10 13.5v3",
   gear: "M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
   box: "M3.5 6.5L10 3l6.5 3.5v7L10 17l-6.5-3.5zM3.5 6.5L10 10l6.5-3.5M10 10v7",
+  // Warranty Manual: an open book with lines on its pages.
+  manual: "M10 5.5c-1.6-1.2-3.8-1.8-6.5-1.5v11c2.7-.3 4.9.3 6.5 1.5 1.6-1.2 3.8-1.8 6.5-1.5V4c-2.7-.3-4.9.3-6.5 1.5zM10 5.5v11M5.5 7.5c1 0 1.9.2 2.6.6M5.5 10c1 0 1.9.2 2.6.6M14.5 7.5c-1 0-1.9.2-2.6.6M14.5 10c-1 0-1.9.2-2.6.6",
+  // Page access: a padlock with an eye-slot keyhole.
+  access: "M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9M10 12v2.5M10 12a.01.01 0 100 .01",
 };
 
 function keyFor(href: string, label: string): string {
@@ -45,6 +49,8 @@ function keyFor(href: string, label: string): string {
   if (l.startsWith("ams")) return "submit";
   if (l.startsWith("submit")) return "plus";
   if (h.includes("tab=quality")) return "quality";
+  if (h.endsWith("/manual")) return "manual";
+  if (h.includes("page-access")) return "access";
   if (h.startsWith("/queue") || h.startsWith("/q/")) {
     if (h.includes("/display")) return "tv";
     if (h.endsWith("/settings") || h.endsWith("/admin")) return "gear";
