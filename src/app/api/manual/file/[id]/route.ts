@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, downloadDoc } from "@/lib/documents/drive-docs";
 import { allManualMedia, manualRights, type ManualMedia } from "@/lib/manual/server";
+import { seesStep } from "@/lib/manual/roles";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,9 +23,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (createAdminClient() as any).from("self_audit_manuals").select("steps, media, published");
   let file: ManualMedia | undefined;
-  for (const m of (data ?? []) as { steps: { media?: ManualMedia[] }[] | null; media: ManualMedia[] | null; published: boolean }[]) {
+  for (const m of (data ?? []) as { steps: { media?: ManualMedia[]; onlyFor?: string[] }[] | null; media: ManualMedia[] | null; published: boolean }[]) {
     if (!m.published && !rights.edit) continue;
-    file = allManualMedia(m).find((x) => x.id === id);
+    // Files of a step for other roles only are not shown to this person.
+    file = allManualMedia({ media: m.media, steps: (m.steps ?? []).filter((s) => seesStep(s, user.role, rights.edit)) }).find((x) => x.id === id);
     if (file) break;
   }
   if (!file) return NextResponse.json({ error: "Not found." }, { status: 404 });

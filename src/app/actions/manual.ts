@@ -6,6 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
+import { MANUAL_ROLES, seesStep } from "@/lib/manual/roles";
 import { MANUAL_BRANCH_DEPTH, MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
@@ -19,7 +20,19 @@ const manuals = () => (createAdminClient() as any).from("self_audit_manuals");
 
 export type { ManualBranch, ManualMedia };
 /** A step; with `branches` it is a question / choice ("Is the car under warranty?" Yes / No, or scenarios). */
-export type ManualStep = { id: string; title: string; body: string; media: ManualMedia[]; branches?: ManualBranch[] };
+export type ManualStep = {
+  id: string;
+  title: string;
+  body: string;
+  media: ManualMedia[];
+  branches?: ManualBranch[];
+  /** Who does this step (a MANUAL_ROLES key), "" nobody in particular. */
+  who?: string;
+  /** Only these roles see the step's details (empty: everyone). Others see its title and who does it. */
+  onlyFor?: string[];
+  /** Set by the server: the details are hidden from this reader. */
+  hidden?: boolean;
+};
 export type Manual = {
   id: string;
   title: string;
@@ -101,7 +114,10 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       category: m.category,
       summary: m.summary ?? "",
       requirements: m.requirements ?? [],
-      steps: (m.steps ?? []).map((s) => ({ ...s, media: withUrl(s.media), branches: urlBranches(s.branches) })),
+      // A step for some roles only: the others see its title and who does it, not the details.
+      steps: (m.steps ?? []).map((s) =>
+        seesStep(s, r.user.role, r.edit) ? { ...s, media: withUrl(s.media), branches: urlBranches(s.branches) } : { id: s.id, title: s.title, body: "", media: [], branches: [], who: s.who, onlyFor: s.onlyFor, hidden: true },
+      ),
       media: withUrl(m.media),
       published: m.published,
       createdBy: m.created_by_name,
@@ -110,6 +126,8 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
     },
   };
 }
+
+const ROLE_KEYS = new Set(MANUAL_ROLES.map((r) => r.key));
 
 /** A step's cases, and the cases inside a case, up to MANUAL_BRANCH_DEPTH levels. */
 function cleanBranches(list: unknown, depth: number): ManualBranch[] {
@@ -167,6 +185,8 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     body: String(s.body ?? "").trim().slice(0, 6000),
     media: cleanMedia(s.media),
     branches: cleanBranches(s.branches, 1),
+    who: ROLE_KEYS.has(String(s.who)) ? String(s.who) : "",
+    onlyFor: [...new Set((Array.isArray(s.onlyFor) ? s.onlyFor : []).map(String).filter((k) => ROLE_KEYS.has(k)))],
   })).filter((s) => s.title || s.body || s.media.length || s.branches.length);
   const row = {
     title,

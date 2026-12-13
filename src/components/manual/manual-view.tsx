@@ -16,6 +16,7 @@ import {
   type ManualStep,
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
+import { MANUAL_ROLES, manualRoleLabel } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
 /** Suggested categories (any other can be typed). */
@@ -164,6 +165,9 @@ function MediaGrid({ list }: { list: ManualMedia[] }) {
 }
 
 function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdit: boolean; onBack: () => void; onEdit: () => void }) {
+  // Show one role's steps only ("" every step).
+  const [only, setOnly] = useState("");
+  const roles = MANUAL_ROLES.filter((r) => m.steps.some((s) => s.who === r.key));
   return (
     <article className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -215,13 +219,57 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
         </section>
       )}
 
+      {roles.length > 0 && (
+        <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+          <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Who does what</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {roles.map((r) => (
+              <div key={r.key} className="rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.04]">
+                <div className="text-[13px] font-bold text-[#c4121a]">{r.label}</div>
+                <ul className="mt-1 space-y-0.5 text-[13px] text-[#3a3a3c]">
+                  {m.steps.map((s, i) =>
+                    s.who === r.key ? (
+                      <li key={s.id}>
+                        <a href={`#step-${s.id}`} className="hover:underline">
+                          {i + 1}. {s.title || "Step"}
+                        </a>
+                      </li>
+                    ) : null,
+                  )}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <span className="text-[12px] font-semibold text-[#6e6e73]">Show:</span>
+            {[{ key: "", label: "All steps" }, ...roles].map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                onClick={() => setOnly(r.key)}
+                className={`rounded-full px-3 py-1 text-[12px] font-semibold ring-1 ${only === r.key ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300 hover:bg-neutral-100"}`}
+              >
+                {r.key ? `${r.label}'s steps` : r.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <ol className="space-y-4">
         {m.steps.map((s, i) => (
-          <li key={s.id} id={`step-${s.id}`} className="scroll-mt-20 break-inside-avoid rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+          <li key={s.id} id={`step-${s.id}`} className={`scroll-mt-20 break-inside-avoid rounded-2xl bg-white p-4 ring-1 ring-black/[0.06] ${only && s.who !== only ? "hidden" : ""}`}>
             <div className="flex gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#c4121a] text-sm font-bold text-white">{i + 1}</span>
               <div className="min-w-0 flex-1 space-y-2">
                 {s.title && <h3 dir="auto" className="pt-1 text-[15px] font-semibold text-[#1d1d1f]">{s.title}</h3>}
+                {(s.who || !!s.onlyFor?.length) && (
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                    {s.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {manualRoleLabel(s.who)}</span>}
+                    {!!s.onlyFor?.length && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">🔒 Details for {s.onlyFor.map(manualRoleLabel).join(", ")} only</span>}
+                  </div>
+                )}
+                {s.hidden && <p className="text-[13px] italic text-[#8e8e93]">The details of this step are for {s.onlyFor?.map(manualRoleLabel).join(", ")} only.</p>}
                 {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
                 <MediaGrid list={s.media} />
                 {!!s.branches?.length && <Choices branches={s.branches} index={i} steps={m.steps} />}
@@ -572,6 +620,41 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
                 ×
               </button>
             </div>
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
+                Done by
+                <select value={s.who ?? ""} onChange={(e) => setStep(i, { who: e.target.value })} className="rounded-lg border border-neutral-300 bg-white px-2 py-1 text-[12px]">
+                  <option value="">Anyone / not set</option>
+                  {MANUAL_ROLES.map((r) => (
+                    <option key={r.key} value={r.key}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="ms-2 font-semibold text-[#3a3a3c]">Details visible to:</span>
+              <button
+                type="button"
+                onClick={() => setStep(i, { onlyFor: [] })}
+                className={`rounded-full px-2.5 py-0.5 font-semibold ring-1 ${!s.onlyFor?.length ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300"}`}
+              >
+                Everyone
+              </button>
+              {MANUAL_ROLES.map((r) => {
+                const on = !!s.onlyFor?.includes(r.key);
+                return (
+                  <button
+                    key={r.key}
+                    type="button"
+                    onClick={() => setStep(i, { onlyFor: on ? (s.onlyFor ?? []).filter((k) => k !== r.key) : [...(s.onlyFor ?? []), r.key] })}
+                    className={`rounded-full px-2.5 py-0.5 font-semibold ring-1 ${on ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-700 ring-neutral-300"}`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+            {!!s.onlyFor?.length && <p className="text-[11px] text-[#6e6e73]">Others see the step&apos;s title and who does it, not the text, files or cases. The people who write the manual see everything.</p>}
             <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
             <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
             <BranchEdit list={s.branches ?? []} depth={1} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
