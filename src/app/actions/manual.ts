@@ -30,6 +30,8 @@ export type ManualStep = {
   who?: string;
   /** Only these roles see the step's details (empty: everyone). Others see its title and who does it. */
   onlyFor?: string[];
+  /** What the other roles see in the step instead of the details (e.g. "Email the data to the warranty team"). */
+  othersText?: string;
   /** A calculator shown in the step (MANUAL_TOOLS key), e.g. "warranty_start". */
   tool?: string;
   /** Set by the server: the details are hidden from this reader. */
@@ -118,7 +120,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       requirements: m.requirements ?? [],
       // A step for some roles only: the others see its title and who does it, not the details.
       steps: (m.steps ?? []).map((s) =>
-        seesStep(s, r.user.role, r.edit) ? { ...s, media: withUrl(s.media), branches: urlBranches(s.branches) } : { id: s.id, title: s.title, body: "", media: [], branches: [], who: s.who, onlyFor: s.onlyFor, hidden: true },
+        seesStep(s, r.user.role, r.edit) ? { ...s, media: withUrl(s.media), branches: urlBranches(s.branches) } : { id: s.id, title: s.title, body: "", media: [], branches: [], who: s.who, onlyFor: s.onlyFor, othersText: s.othersText ?? "", hidden: true },
       ),
       media: withUrl(m.media),
       published: m.published,
@@ -188,6 +190,7 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     media: cleanMedia(s.media),
     branches: cleanBranches(s.branches, 1),
     who: ROLE_KEYS.has(String(s.who)) ? String(s.who) : "",
+    othersText: String(s.othersText ?? "").trim().slice(0, 3000),
     tool: MANUAL_TOOLS.some((t) => t.key === s.tool) ? String(s.tool) : "",
     onlyFor: [...new Set((Array.isArray(s.onlyFor) ? s.onlyFor : []).map(String).filter((k) => ROLE_KEYS.has(k)))],
   })).filter((s) => s.title || s.body || s.media.length || s.branches.length || s.tool);

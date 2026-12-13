@@ -269,7 +269,18 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
                     {!!s.onlyFor?.length && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">🔒 Details for {s.onlyFor.map(manualRoleLabel).join(", ")} only</span>}
                   </div>
                 )}
-                {s.hidden && <p className="text-[13px] italic text-[#8e8e93]">The details of this step are for {s.onlyFor?.map(manualRoleLabel).join(", ")} only.</p>}
+                {s.hidden &&
+                  (s.othersText ? (
+                    <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-sky-50 p-3 text-[14px] leading-relaxed text-sky-950 ring-1 ring-sky-200">{s.othersText}</p>
+                  ) : (
+                    <p className="text-[13px] italic text-[#8e8e93]">The details of this step are for {s.onlyFor?.map(manualRoleLabel).join(", ")} only.</p>
+                  ))}
+                {!s.hidden && !!s.onlyFor?.length && s.othersText && (
+                  <div className="rounded-xl bg-sky-50 p-3 ring-1 ring-sky-200">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">The others see</div>
+                    <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-sky-950">{s.othersText}</p>
+                  </div>
+                )}
                 {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
                 <MediaGrid list={s.media} />
                 {s.tool === "warranty_start" && <WarrantyStartTool />}
@@ -706,7 +717,23 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
                 );
               })}
             </div>
-            {!!s.onlyFor?.length && <p className="text-[11px] text-[#6e6e73]">Others see the step&apos;s title and who does it, not the text, files or cases. The people who write the manual see everything.</p>}
+            {!!s.onlyFor?.length && (
+              <div className="space-y-1 rounded-xl bg-sky-50 p-3 ring-1 ring-sky-200">
+                <label className="block text-[12px] font-semibold text-sky-950" htmlFor={`others-${s.id}`}>
+                  What the others see in this step instead
+                </label>
+                <textarea
+                  id={`others-${s.id}`}
+                  dir="auto"
+                  rows={2}
+                  value={s.othersText ?? ""}
+                  onChange={(e) => setStep(i, { othersText: e.target.value })}
+                  placeholder="e.g. Send the registration card, invoice and VIN by email to the warranty team."
+                  className={field}
+                />
+                <p className="text-[11px] text-sky-900">They see the step&apos;s title, who does it and this text - not the details, files or cases. The people who write the manual see everything.</p>
+              </div>
+            )}
             <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
             <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
             <BranchEdit list={s.branches ?? []} depth={1} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
