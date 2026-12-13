@@ -6,7 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
-import { MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualMedia } from "@/lib/manual/server";
+import { MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
  * Warranty Manual (migration 0227): how-to guides for the warranty operations. Warranty officers write them; other roles
@@ -17,8 +17,9 @@ import { MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type Manu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const manuals = () => (createAdminClient() as any).from("self_audit_manuals");
 
-export type { ManualMedia };
-export type ManualStep = { id: string; title: string; body: string; media: ManualMedia[] };
+export type { ManualBranch, ManualMedia };
+/** A step; with `branches` it is a question / choice ("Is the car under warranty?" Yes / No, or scenarios). */
+export type ManualStep = { id: string; title: string; body: string; media: ManualMedia[]; branches?: ManualBranch[] };
 export type Manual = {
   id: string;
   title: string;
@@ -99,7 +100,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       category: m.category,
       summary: m.summary ?? "",
       requirements: m.requirements ?? [],
-      steps: (m.steps ?? []).map((s) => ({ ...s, media: withUrl(s.media) })),
+      steps: (m.steps ?? []).map((s) => ({ ...s, media: withUrl(s.media), branches: (s.branches ?? []).map((b) => ({ ...b, media: withUrl(b.media) })) })),
       media: withUrl(m.media),
       published: m.published,
       createdBy: m.created_by_name,
@@ -150,7 +151,15 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     title: String(s.title ?? "").trim().slice(0, 300),
     body: String(s.body ?? "").trim().slice(0, 6000),
     media: cleanMedia(s.media),
-  })).filter((s) => s.title || s.body || s.media.length);
+    branches: (Array.isArray(s.branches) ? s.branches : []).slice(0, 12).map((b) => ({
+      id: typeof b.id === "string" && b.id ? b.id.slice(0, 40) : randomUUID(),
+      label: String(b.label ?? "").trim().slice(0, 120) || "Option",
+      body: String(b.body ?? "").trim().slice(0, 6000),
+      media: cleanMedia(b.media),
+      // "" next step, "end" end of the guide, or a step id.
+      goto: String(b.goto ?? "").slice(0, 40),
+    })),
+  })).filter((s) => s.title || s.body || s.media.length || s.branches.length);
   const row = {
     title,
     category: String(input.category ?? "").trim().slice(0, 80) || "General",

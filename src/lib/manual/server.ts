@@ -22,7 +22,11 @@ export function manualFolder(): Promise<string> {
   return ensureFolder(LIBRARIES.warranty.rootId, "Warranty Manual", "manual:root");
 }
 
-export const allManualMedia = (r: { steps: { media?: ManualMedia[] | null }[] | null; media: ManualMedia[] | null }): ManualMedia[] => [
+/** A condition / scenario of a step: "Yes", "No", "Scenario A" ... with its own text, files and where to go next. */
+export type ManualBranch = { id: string; label: string; body: string; media: ManualMedia[]; goto: string };
+
+/** Every file of a guide: the guide's own, its steps' and their conditions'. */
+export const allManualMedia = (r: { steps: { media?: ManualMedia[] | null; branches?: { media?: ManualMedia[] | null }[] | null }[] | null; media: ManualMedia[] | null }): ManualMedia[] => [
   ...(r.media ?? []),
-  ...(r.steps ?? []).flatMap((s) => s.media ?? []),
+  ...(r.steps ?? []).flatMap((s) => [...(s.media ?? []), ...(s.branches ?? []).flatMap((b) => b.media ?? [])]),
 ];
