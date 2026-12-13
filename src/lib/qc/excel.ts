@@ -2,7 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { purposeLabel, repairTypeLabel } from "./constants";
-import type { QcDetail } from "./server";
+import type { QcDetail, QcSummary } from "./server";
 
 // The QC reports as an Excel workbook (the quality supervisor's export; kept apart so the QC pages do not load exceljs).
 
@@ -90,6 +90,57 @@ const TEST_COLUMNS: Partial<ExcelJS.Column>[] = [
 ];
 
 /** The QC reports as one workbook: a row per QC, every test, and the comments. */
+/** The QC list with the main details only: one line per QC, in the list's order. */
+export async function qcMainWorkbook(rows: QcSummary[]): Promise<Buffer> {
+  const admin = createAdminClient();
+  const extra = new Map<string, { vin: string | null; team_leader: string | null; service_advisor: string | null; closed_at: string | null }>();
+  for (let i = 0; i < rows.length; i += 200) {
+    const { data } = await admin.from("self_audit_qc_checks").select("id, vin, team_leader, service_advisor, closed_at").in("id", rows.slice(i, i + 200).map((r) => r.id));
+    for (const d of data ?? []) extra.set(d.id, d);
+  }
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "MG Warranty portal";
+  const ws = wb.addWorksheet("QC list");
+  ws.columns = [
+    { header: "QC no.", key: "qcNo", width: 16 },
+    { header: "Date", key: "date", width: 19 },
+    { header: "Branch", key: "branch", width: 20 },
+    { header: "WIP", key: "wip", width: 10 },
+    { header: "VIN", key: "vin", width: 20 },
+    { header: "Model", key: "model", width: 16 },
+    { header: "Purpose", key: "purpose", width: 22 },
+    { header: "QC controller", key: "controller", width: 24 },
+    { header: "Technicians", key: "technicians", width: 28 },
+    { header: "Team leader", key: "teamLeader", width: 22 },
+    { header: "Service advisor", key: "advisor", width: 22 },
+    { header: "Tests", key: "tests", width: 7 },
+    { header: "Status", key: "status", width: 26 },
+    { header: "Passed / closed", key: "done", width: 19 },
+  ];
+  for (const r of rows) {
+    const x = extra.get(r.id);
+    ws.addRow({
+      qcNo: r.qcNo,
+      date: ksa(r.createdAt),
+      branch: r.branch,
+      wip: r.wip,
+      vin: x?.vin ?? "",
+      model: r.model ?? "",
+      purpose: purposeLabel(r.purpose),
+      controller: r.controller ?? "",
+      technicians: r.technicians.join(", "),
+      teamLeader: x?.team_leader ?? "",
+      advisor: x?.service_advisor ?? "",
+      tests: r.attempts,
+      status: STATUS[r.status as keyof typeof STATUS] ?? r.status,
+      done: ksa(r.passedAt ?? x?.closed_at),
+    });
+  }
+  styleHeader(ws);
+  ws.autoFilter = { from: "A1", to: "N1" };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 export async function qcWorkbook(checkIds: string[]): Promise<Buffer> {
   const admin = createAdminClient();
   const checks: CheckRow[] = [];

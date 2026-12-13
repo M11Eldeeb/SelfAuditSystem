@@ -60,11 +60,12 @@ async function latestTests(ids: string[]): Promise<Map<string, TestRow>> {
   return out;
 }
 
-export async function listQc(user: CurrentUser, opts: { status?: string; q?: string; branchId?: string; range?: QcRangeKey; limit?: number } = {}): Promise<QcSummary[]> {
+export async function listQc(user: CurrentUser, opts: { status?: string; q?: string; branchId?: string; range?: QcRangeKey; limit?: number; controllerId?: string } = {}): Promise<QcSummary[]> {
   const scope = qcBranchScope(user);
   let q = createAdminClient().from("self_audit_qc_checks").select("*").order("updated_at", { ascending: false }).limit(opts.limit ?? 300);
   if (scope) q = q.eq("branch_id", scope);
   else if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+  if (opts.controllerId) q = q.eq("controller_id", opts.controllerId);
   if (opts.status === "failed" || opts.status === "passed") q = q.eq("status", opts.status);
   else if (opts.status === "closed") q = q.in("status", ["passed", "closed"]);
   else if (opts.status === "closed_failed") q = q.eq("status", "closed");
@@ -97,7 +98,19 @@ export async function listQc(user: CurrentUser, opts: { status?: string; q?: str
   });
 }
 
-export async function countQc(user: CurrentUser, range?: QcRangeKey): Promise<{ failed: number; closed: number; closedFailed: number }> {
+/** The quality controllers who wrote QC reports the person sees (a branch picked: that branch's). */
+export async function qcControllers(user: CurrentUser, branchId?: string): Promise<{ id: string; name: string }[]> {
+  const scope = qcBranchScope(user);
+  let q = createAdminClient().from("self_audit_qc_checks").select("controller_id, controller_name").limit(10000);
+  if (scope) q = q.eq("branch_id", scope);
+  else if (branchId) q = q.eq("branch_id", branchId);
+  const { data } = await q;
+  const out = new Map<string, string>();
+  for (const r of data ?? []) if (r.controller_id && !out.has(r.controller_id)) out.set(r.controller_id, r.controller_name || "—");
+  return [...out].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function countQc(user: CurrentUser, range?: QcRangeKey, controllerId?: string): Promise<{ failed: number; closed: number; closedFailed: number }> {
   const scope = qcBranchScope(user);
   const admin = createAdminClient();
   const count = async (status: ("failed" | "passed" | "closed")[]) => {
@@ -105,6 +118,7 @@ export async function countQc(user: CurrentUser, range?: QcRangeKey): Promise<{ 
     const since = range ? qcRangeStart(range)?.toISOString() : null;
     if (since) q = q.gte("created_at", since);
     if (scope) q = q.eq("branch_id", scope);
+    if (controllerId) q = q.eq("controller_id", controllerId);
     return (await q).count ?? 0;
   };
   const [failed, closed, closedFailed] = await Promise.all([count(["failed"]), count(["passed", "closed"]), count(["closed"])]);

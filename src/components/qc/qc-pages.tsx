@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { countQc, getQcAnalysis, getQcDetail, listQc, qcBranchScope } from "@/lib/qc/server";
+import { countQc, getQcAnalysis, getQcDetail, listQc, qcBranchScope, qcControllers } from "@/lib/qc/server";
 import { parseQcRange } from "@/lib/qc/range";
 import { QcDetailView, QcList, QcTabs } from "./qc-views";
 import { QcAnalysisView, QcRangePills, qcPeriodLabel } from "./qc-analysis";
@@ -24,7 +24,7 @@ async function allBranches() {
   return data ?? [];
 }
 
-export async function QcListPage({ user, base, params, newHref }: { user: CurrentUser; base: string; params: { status?: string; q?: string; branch?: string; qc?: string; more?: string }; newHref?: string }) {
+export async function QcListPage({ user, base, params, newHref }: { user: CurrentUser; base: string; params: { status?: string; q?: string; branch?: string; qc?: string; more?: string; controller?: string }; newHref?: string }) {
   const status = params.status ?? "failed";
   // The period (by the day the QC form was submitted): the same buttons as the Quality Dashboard; every QC unless one is picked.
   const range = parseQcRange(params.qc, "all");
@@ -32,9 +32,16 @@ export async function QcListPage({ user, base, params, newHref }: { user: Curren
   const branchId = all && params.branch && UUID.test(params.branch) ? params.branch : undefined;
   // The last 10 records first; "Show more" lists them all (one more is read to know whether there are more).
   const more = params.more === "1";
-  const [found, counts, branches] = await Promise.all([listQc(user, { status, q: params.q, branchId, range, limit: more ? 300 : SHORT_LIST + 1 }), countQc(user, range), all ? allBranches() : Promise.resolve([])]);
+  // One quality controller's reports only (the controller picked).
+  const controllerId = params.controller && UUID.test(params.controller) ? params.controller : undefined;
+  const [found, counts, branches, controllers] = await Promise.all([
+    listQc(user, { status, q: params.q, branchId, range, controllerId, limit: more ? 300 : SHORT_LIST + 1 }),
+    countQc(user, range, controllerId),
+    all ? allBranches() : Promise.resolve([]),
+    qcControllers(user, branchId),
+  ]);
   const rows = more ? found : found.slice(0, SHORT_LIST);
-  const listParams = { ...(branchId ? { branch: branchId } : {}), qc: range };
+  const listParams = { ...(branchId ? { branch: branchId } : {}), ...(controllerId ? { controller: controllerId } : {}), qc: range };
   const moreParams = new URLSearchParams({ ...listParams, status, more: "1" });
   if (params.q) moreParams.set("q", params.q);
   const moreHref = !more && found.length > SHORT_LIST ? `${base}?${moreParams.toString()}` : undefined;
@@ -54,22 +61,36 @@ export async function QcListPage({ user, base, params, newHref }: { user: Curren
     <div className="space-y-4">
       <h1 className="text-xl font-bold tracking-tight text-neutral-900">Quality Control</h1>
       <QcTabs base={base} active="list" newHref={newHref} />
-      <QcRangePills action={base} range={range} extra={{ status, ...(params.q ? { q: params.q } : {}) }} branchId={branchId} />
-      {all && (
-        <form action={base} className="flex gap-2">
+      <QcRangePills action={base} range={range} extra={{ status, ...(params.q ? { q: params.q } : {}), ...(controllerId ? { controller: controllerId } : {}) }} branchId={branchId} />
+      <div className="flex flex-wrap items-center gap-2">
+        <form action={base} className="flex flex-wrap gap-2">
           <input type="hidden" name="status" value={status} />
           <input type="hidden" name="qc" value={range} />
-          <select name="branch" defaultValue={branchId ?? ""} className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm">
-            <option value="">All branches</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
+          {params.q && <input type="hidden" name="q" value={params.q} />}
+          {all && (
+            <select name="branch" defaultValue={branchId ?? ""} className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm">
+              <option value="">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select name="controller" defaultValue={controllerId ?? ""} className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm" aria-label="Quality controller">
+            <option value="">All QC controllers</option>
+            {controllers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
           <button className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-700">Show</button>
         </form>
-      )}
+        <span className="ms-auto">
+          <QcExportButton href={`/api/qc/excel?${exportParams.toString()}&main=1`} label="⬇ Excel (main details)" />
+        </span>
+      </div>
       {supervisor && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 shadow-sm ring-1 ring-neutral-200/70">
           <span className="me-1 text-sm font-semibold text-neutral-700">Export this list (Excel):</span>
