@@ -47,6 +47,7 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/admin/rejected-claims", label: "Rejected Claims", group: "Warranty" },
   { href: "/admin/technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Warranty" },
   { href: "/admin/documents", label: "Warranty and Technical Documents", group: "Warranty" },
+  { href: "/admin/manual", label: "Warranty Manual", group: "Warranty" },
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/vor-parts", label: "VOR Part Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
@@ -67,6 +68,7 @@ const MANAGER_LINKS: NavLink[] = [
   { href: "/admin/open-wips", label: "Open WIPs" },
   { href: "/admin/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
+  { href: "/admin/manual", label: "Warranty Manual" },
 ];
 
 /** The national manager (every branch, view only): the officer's dashboard and a shorter menu. */
@@ -79,6 +81,7 @@ const NATIONAL_LINKS: NavLink[] = [
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/courtesy-cars", label: "Courtesy Cars" },
   { href: "/admin/documents", label: "Warranty and Technical Documents" },
+  { href: "/admin/manual", label: "Warranty Manual" },
   { ...AMS_LINK },
 ];
 
@@ -182,6 +185,7 @@ const BRANCH_ADMIN_LINKS: NavLink[] = [
   { href: "/audit/rejected-claims", label: "Rejected Claims", group: "Warranty" },
   { href: "/audit/technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Warranty" },
   { href: "/audit/documents", label: "Warranty and Technical Documents", group: "Warranty" },
+  { href: "/audit/manual", label: "Warranty Manual", group: "Warranty" },
   { href: "/audit/complaints", label: "Complaints" },
   { href: "/audit/vor-parts", label: "VOR Part Query" },
   { href: "/audit/open-wips", label: "Open WIPs" },
@@ -201,6 +205,7 @@ const SERVICE_MANAGER_LINKS: NavLink[] = [
   { href: "/audit/open-wips", label: "Open WIPs" },
   { href: "/audit/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/audit/courtesy-cars", label: "Courtesy Cars" },
+  { href: "/audit/manual", label: "Warranty Manual" },
   { href: "/audit/feedback", label: "Feedback", bottom: true },
 ];
 
@@ -254,6 +259,7 @@ const ADVISOR_LINKS: NavLink[] = [
   { href: "/advisor/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/advisor/courtesy-cars", label: "Courtesy Cars" },
   { href: "/advisor/card-reader", label: "Card Reader" },
+  { href: "/advisor/manual", label: "Warranty Manual" },
 ];
 
 /** The service advisor area; the reception team of the customer queue uses the same pages (and Query) - see lib/reception. */

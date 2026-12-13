@@ -14,6 +14,7 @@ export default async function QcLayout({ children }: { children: ReactNode }) {
         links={[
           { href: "/qc", label: "QC records", match: ["/qc/analysis", "/qc/new"] },
           { href: "/qc/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
+          { href: "/qc/manual", label: "Warranty Manual" },
           feedback,
         ]}
       />

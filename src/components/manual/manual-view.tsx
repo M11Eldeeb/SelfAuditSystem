@@ -1,0 +1,454 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  deleteManual,
+  discardManualFiles,
+  getManual,
+  getManualList,
+  manualUploadUrl,
+  saveManual,
+  type Manual,
+  type ManualInput,
+  type ManualListItem,
+  type ManualMedia,
+} from "@/app/actions/manual";
+import { createClient } from "@/lib/supabase/client";
+
+const BUCKET = "warranty-manuals";
+const MAX_MB = 50;
+/** Suggested categories (any other can be typed). */
+const CATEGORIES = ["Claims", "Warranty start date", "Warranty parts & scrap", "Campaigns & recalls", "Goodwill", "Documents & reports", "General"];
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2));
+const kindOf = (f: File): ManualMedia["kind"] => (f.type.startsWith("image/") ? "image" : f.type.startsWith("video/") ? "video" : "file");
+
+const EMPTY: ManualInput = { title: "", category: "Claims", summary: "", requirements: [""], steps: [{ id: "s1", title: "", body: "", media: [] }], media: [], published: false };
+
+/** The Warranty Manual: guides by category, a reader, and (for the people who write it) an editor. */
+export function ManualView() {
+  const [list, setList] = useState<{ items: ManualListItem[]; canEdit: boolean; error?: string } | null>(null);
+  const [open, setOpen] = useState<Manual | null>(null);
+  const [editing, setEditing] = useState<ManualInput | null>(null);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("all");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    getManualList()
+      .then(setList)
+      .catch(() => setList({ items: [], canEdit: false, error: "Could not load the manual." }));
+  }, []);
+  useEffect(() => {
+    queueMicrotask(load);
+  }, [load]);
+
+  async function show(id: string) {
+    setBusy(true);
+    setError(null);
+    const r = await getManual(id);
+    setBusy(false);
+    if (r.error || !r.manual) return setError(r.error ?? "Could not open the guide.");
+    setOpen(r.manual);
+    window.scrollTo({ top: 0 });
+  }
+
+  const items = useMemo(() => list?.items ?? [], [list]);
+  const cats = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items]);
+  const shown = items.filter((i) => (cat === "all" || i.category === cat) && (!q.trim() || `${i.title} ${i.summary} ${i.category}`.toLowerCase().includes(q.trim().toLowerCase())));
+
+  if (editing)
+    return (
+      <Editor
+        initial={editing}
+        categories={[...new Set([...CATEGORIES, ...cats])]}
+        onClose={async (savedId) => {
+          setEditing(null);
+          load();
+          if (savedId) await show(savedId);
+        }}
+      />
+    );
+
+  if (open)
+    return (
+      <Reader
+        manual={open}
+        canEdit={!!list?.canEdit}
+        onBack={() => setOpen(null)}
+        onEdit={() => {
+          // Signed links are not saved; the editor keeps them only to show the files.
+          setEditing({ ...open });
+          setOpen(null);
+        }}
+      />
+    );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f]">Warranty Manual</h1>
+          <p className="mt-0.5 text-[14px] text-[#6e6e73]">How the warranty operations are done, step by step: what to have ready, each step with photos or a video.</p>
+        </div>
+        {list?.canEdit && (
+          <button type="button" onClick={() => setEditing({ ...EMPTY, steps: [{ id: newId(), title: "", body: "", media: [] }] })} className="rounded-xl bg-brand px-4 py-2 text-sm font-bold text-white">
+            + New guide
+          </button>
+        )}
+      </div>
+      {(error || list?.error) && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error ?? list?.error}</p>}
+      {!list ? (
+        <p className="py-10 text-center text-sm text-[#6e6e73]">Loading…</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the manual…" className="w-full max-w-xs rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-[13px]" />
+            {["all", ...cats].map((c) => (
+              <button key={c} type="button" onClick={() => setCat(c)} className={`rounded-full px-3 py-1 text-[12px] font-semibold ring-1 ${cat === c ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-200 hover:bg-neutral-50"}`}>
+                {c === "all" ? `All (${items.length})` : `${c} (${items.filter((i) => i.category === c).length})`}
+              </button>
+            ))}
+          </div>
+          {!shown.length ? (
+            <p className="rounded-2xl bg-white px-5 py-10 text-center text-[14px] text-[#6e6e73] ring-1 ring-black/[0.05]">
+              {items.length ? "No guide matches." : list.canEdit ? 'No guides yet. Press "+ New guide" to write the first one.' : "No guides yet."}
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {shown.map((i) => (
+                <button key={i.id} type="button" disabled={busy} onClick={() => void show(i.id)} className="flex flex-col rounded-2xl bg-white p-4 text-start ring-1 ring-black/[0.06] transition hover:shadow-md hover:ring-black/10">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#c4121a]">
+                    {i.category}
+                    {!i.published && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 normal-case">Draft</span>}
+                  </div>
+                  <div dir="auto" className="mt-1 text-[15px] font-semibold text-[#1d1d1f]">{i.title}</div>
+                  {i.summary && <p dir="auto" className="mt-1 line-clamp-2 text-[13px] text-[#6e6e73]">{i.summary}</p>}
+                  <div className="mt-auto pt-3 text-[12px] text-[#8e8e93]">
+                    {i.steps} step{i.steps === 1 ? "" : "s"}
+                    {i.videos ? ` · ${i.videos} video${i.videos === 1 ? "" : "s"}` : ""}
+                    {i.photos ? ` · ${i.photos} photo${i.photos === 1 ? "" : "s"}` : ""} · updated {fmtDay(i.updatedAt)}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function MediaGrid({ list }: { list: ManualMedia[] }) {
+  if (!list.length) return null;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {list.map((m) =>
+        m.kind === "image" ? (
+          <a key={m.path} href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-black/10">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={m.url} alt={m.name} className="max-h-80 w-full bg-neutral-50 object-contain" />
+          </a>
+        ) : m.kind === "video" ? (
+          <video key={m.path} src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />
+        ) : (
+          <a key={m.path} href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-[13px] font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
+            📄 <span className="truncate">{m.name}</span>
+          </a>
+        ),
+      )}
+    </div>
+  );
+}
+
+function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdit: boolean; onBack: () => void; onEdit: () => void }) {
+  return (
+    <article className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <button type="button" onClick={onBack} className="text-sm font-semibold text-[#6e6e73] hover:text-[#1d1d1f]">
+          ← All guides
+        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => window.print()} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-[13px] font-medium text-neutral-700 hover:bg-neutral-50">
+            Print / PDF
+          </button>
+          {canEdit && (
+            <button type="button" onClick={onEdit} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-[13px] font-semibold text-white">
+              Edit
+            </button>
+          )}
+        </div>
+      </div>
+      <header>
+        <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#c4121a]">
+          {m.category}
+          {!m.published && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 normal-case">Draft - only the people who write the manual see it</span>}
+        </div>
+        <h1 dir="auto" className="mt-1 text-2xl font-bold tracking-tight text-[#1d1d1f]">{m.title}</h1>
+        {m.summary && <p dir="auto" className="mt-2 whitespace-pre-wrap text-[15px] text-[#3a3a3c]">{m.summary}</p>}
+        <p className="mt-2 text-[12px] text-[#8e8e93]">
+          Updated {fmtDay(m.updatedAt)}
+          {m.updatedBy ? ` by ${m.updatedBy}` : ""}
+        </p>
+      </header>
+
+      {m.requirements.length > 0 && (
+        <section className="rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200">
+          <h2 className="text-[15px] font-semibold text-amber-950">Before you start - have ready</h2>
+          <ul className="mt-2 space-y-1">
+            {m.requirements.map((r, i) => (
+              <li key={i} dir="auto" className="flex gap-2 text-[14px] text-amber-950">
+                <span aria-hidden>☐</span>
+                {r}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {m.media.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Overview</h2>
+          <MediaGrid list={m.media} />
+        </section>
+      )}
+
+      <ol className="space-y-4">
+        {m.steps.map((s, i) => (
+          <li key={s.id} className="break-inside-avoid rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+            <div className="flex gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#c4121a] text-sm font-bold text-white">{i + 1}</span>
+              <div className="min-w-0 flex-1 space-y-2">
+                {s.title && <h3 dir="auto" className="pt-1 text-[15px] font-semibold text-[#1d1d1f]">{s.title}</h3>}
+                {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
+                <MediaGrid list={s.media} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </article>
+  );
+}
+
+/** Upload files straight to storage (one-time links from the server); adds them to the list as they finish. */
+function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUploaded: (path: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<string | null>(null);
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    const supabase = createClient();
+    for (const [n, f] of [...files].entries()) {
+      if (f.size > MAX_MB * 1024 * 1024) {
+        setState(`${f.name} is over ${MAX_MB} MB - shorten or compress it.`);
+        continue;
+      }
+      setState(`Uploading ${n + 1} of ${files.length}: ${f.name}…`);
+      const r = await manualUploadUrl(f.name, f.size);
+      if (r.error || !r.path || !r.token) {
+        setState(r.error ?? "Could not upload.");
+        return;
+      }
+      const { error } = await supabase.storage.from(BUCKET).uploadToSignedUrl(r.path, r.token, f, { contentType: f.type || undefined });
+      if (error) {
+        setState(`${f.name}: ${error.message}`);
+        return;
+      }
+      onUploaded(r.path);
+      onAdd({ path: r.path, kind: kindOf(f), name: f.name, url: URL.createObjectURL(f) });
+    }
+    setState(null);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept="image/*,video/*,.pdf,.xlsx,.xls,.docx,.doc"
+        onChange={(e) => {
+          void upload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <button type="button" onClick={() => input.current?.click()} disabled={!!state && state.startsWith("Uploading")} className="rounded-lg border border-dashed border-neutral-400 bg-white px-3 py-1.5 text-[12px] font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
+        + Photo / video / file
+      </button>
+      {state && <span className="text-[12px] text-[#6e6e73]">{state}</span>}
+    </div>
+  );
+}
+
+function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChange: (l: ManualMedia[]) => void; onUploaded: (path: string) => void }) {
+  return (
+    <div className="space-y-2">
+      {list.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {list.map((m) => (
+            <div key={m.path} className="relative">
+              {m.kind === "image" && m.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={m.url} alt={m.name} className="h-20 w-28 rounded-lg object-cover ring-1 ring-black/10" />
+              ) : m.kind === "video" && m.url ? (
+                <video src={m.url} muted preload="metadata" className="h-20 w-28 rounded-lg bg-black object-cover" />
+              ) : (
+                <div className="flex h-20 w-28 items-center justify-center rounded-lg bg-neutral-100 p-1 text-center text-[11px] text-neutral-600 ring-1 ring-black/10">
+                  {m.kind === "video" ? "🎬 " : "📄 "}
+                  {m.name}
+                </div>
+              )}
+              <button type="button" onClick={() => onChange(list.filter((x) => x.path !== m.path))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[11px] font-bold text-white" aria-label={`Remove ${m.name}`}>
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <Uploader onAdd={(m) => onChange([...list, m])} onUploaded={onUploaded} />
+    </div>
+  );
+}
+
+function Editor({ initial, categories, onClose }: { initial: ManualInput; categories: string[]; onClose: (savedId?: string) => void }) {
+  const [m, setM] = useState<ManualInput>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Files uploaded in this editor: the ones not in the guide when leaving are deleted.
+  const uploaded = useRef<string[]>([]);
+  const set = (patch: Partial<ManualInput>) => setM((c) => ({ ...c, ...patch }));
+  const setStep = (i: number, patch: Partial<ManualInput["steps"][number]>) => set({ steps: m.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const move = (i: number, d: -1 | 1) => {
+    const steps = [...m.steps];
+    const j = i + d;
+    if (j < 0 || j >= steps.length) return;
+    [steps[i], steps[j]] = [steps[j], steps[i]];
+    set({ steps });
+  };
+  const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => s.media)].map((f) => f.path));
+  const leftOver = (x: ManualInput) => uploaded.current.filter((p) => !usedPaths(x).has(p));
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const strip = (l: ManualMedia[]) => l.map((x) => ({ path: x.path, kind: x.kind, name: x.name }));
+    const r = await saveManual({ ...m, requirements: m.requirements.filter((x) => x.trim()), media: strip(m.media), steps: m.steps.map((s) => ({ ...s, media: strip(s.media) })) });
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    const extra = leftOver(m);
+    if (extra.length) void discardManualFiles(extra);
+    onClose(r.id);
+  }
+  async function cancel() {
+    if (uploaded.current.length) void discardManualFiles(uploaded.current);
+    onClose(initial.id);
+  }
+  async function remove() {
+    if (!initial.id || !confirm(`Delete "${initial.title}" with its photos and videos? This cannot be undone.`)) return;
+    setBusy(true);
+    const r = await deleteManual(initial.id);
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    if (uploaded.current.length) void discardManualFiles(uploaded.current);
+    onClose();
+  }
+  const field = "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-[14px]";
+  const onUploaded = (p: string) => uploaded.current.push(p);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f]">{initial.id ? "Edit guide" : "New guide"}</h1>
+        <button type="button" onClick={() => void cancel()} className="text-sm font-semibold text-[#6e6e73] hover:text-[#1d1d1f]">
+          Cancel
+        </button>
+      </div>
+
+      <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+        <label className="block space-y-1">
+          <span className="text-[13px] font-semibold text-[#1d1d1f]">Subject</span>
+          <input dir="auto" value={m.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. How to submit a warranty claim" className={field} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[13px] font-semibold text-[#1d1d1f]">Category</span>
+          <input list="manual-categories" value={m.category} onChange={(e) => set({ category: e.target.value })} className={field} />
+          <datalist id="manual-categories">
+            {categories.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[13px] font-semibold text-[#1d1d1f]">When / why (short)</span>
+          <textarea dir="auto" rows={3} value={m.summary} onChange={(e) => set({ summary: e.target.value })} placeholder="e.g. Every warranty repair is claimed within 30 days of the repair date." className={field} />
+        </label>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+        <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Requirements - what to have ready</h2>
+        {m.requirements.map((r, i) => (
+          <div key={i} className="flex gap-2">
+            <input dir="auto" value={r} onChange={(e) => set({ requirements: m.requirements.map((x, j) => (j === i ? e.target.value : x)) })} placeholder="e.g. The VIN and the mileage photo" className={field} />
+            <button type="button" onClick={() => set({ requirements: m.requirements.filter((_, j) => j !== i) })} className="rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label="Remove">
+              ×
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => set({ requirements: [...m.requirements, ""] })} className="text-[13px] font-semibold text-[#c4121a]">
+          + Add requirement
+        </button>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+        <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Photos, videos or files for the whole guide</h2>
+        <p className="text-[12px] text-[#6e6e73]">E.g. a full screen recording of the process, a form to fill. Up to {MAX_MB} MB a file.</p>
+        <MediaEdit list={m.media} onChange={(media) => set({ media })} onUploaded={onUploaded} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-[15px] font-semibold text-[#1d1d1f]">Steps</h2>
+        {m.steps.map((s, i) => (
+          <div key={s.id} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#c4121a] text-[13px] font-bold text-white">{i + 1}</span>
+              <input dir="auto" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} placeholder="Step title, e.g. Open the claim in AMS" className={field} />
+              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="rounded-lg px-2 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30" aria-label="Move up">
+                ↑
+              </button>
+              <button type="button" onClick={() => move(i, 1)} disabled={i === m.steps.length - 1} className="rounded-lg px-2 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30" aria-label="Move down">
+                ↓
+              </button>
+              <button type="button" onClick={() => set({ steps: m.steps.filter((_, j) => j !== i) })} className="rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label="Remove step">
+                ×
+              </button>
+            </div>
+            <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
+            <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
+          </div>
+        ))}
+        <button type="button" onClick={() => set({ steps: [...m.steps, { id: newId(), title: "", body: "", media: [] }] })} className="rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-[13px] font-semibold text-neutral-700 hover:bg-white">
+          + Add step
+        </button>
+      </section>
+
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-2xl bg-white/95 p-3 ring-1 ring-black/[0.08] backdrop-blur">
+        <label className="flex items-center gap-2 text-[13px] font-medium">
+          <input type="checkbox" checked={m.published} onChange={(e) => set({ published: e.target.checked })} />
+          Published (unticked: a draft only the people who write the manual see)
+        </label>
+        <div className="ms-auto flex items-center gap-2">
+          {error && <span className="text-[13px] font-semibold text-red-700">{error}</span>}
+          {initial.id && (
+            <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-xl px-3 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+              Delete
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => void save()} className="rounded-xl bg-brand px-5 py-2 text-sm font-bold text-white disabled:opacity-50">
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

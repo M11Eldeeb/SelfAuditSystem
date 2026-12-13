@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveUserPageAccess } from "@/app/actions/page-access";
-import { ACCESS_ROLES, PAGES, PAGE_LEVELS, type PageLevel } from "@/lib/page-access";
+import { ACCESS_ROLES, PAGES, PAGE_LEVELS, defaultLevelOf, type PageLevel } from "@/lib/page-access";
 
 export type AccessUser = { id: string; name: string; email: string; role: string; branch: string | null };
 type Choice = PageLevel | "role";
@@ -44,7 +44,7 @@ export function UserExceptions({ users, roleRules, initial, canSave }: { users: 
 
   const def = person ? ACCESS_ROLES.find((r) => r.role === person.role) : null;
   const pages = person ? PAGES.filter((p) => !def || def.pages.includes(p.key)) : [];
-  const roleLevel = (key: string): PageLevel => (person ? (roleRules[person.role]?.[key] ?? "edit") : "edit");
+  const roleLevel = (key: string): PageLevel => (person ? (roleRules[person.role]?.[key] ?? defaultLevelOf(key)) : "edit");
 
   async function save() {
     if (!person) return;

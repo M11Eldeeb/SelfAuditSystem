@@ -13,10 +13,13 @@ export const PAGE_LEVELS: { level: PageLevel; label: string }[] = [
 /** What is set for one role: page key -> level (only pages that are not "edit"). */
 export type PageAccess = Record<string, PageLevel>;
 
-type PageDef = { key: string; label: string; group: string; patterns: string[] };
+/** `defaultLevel`: the level when nothing is set (default "edit"); "hidden" for a page the officers open to a role themselves. */
+type PageDef = { key: string; label: string; group: string; patterns: string[]; defaultLevel?: PageLevel };
 
 // Patterns: "*" is any one path segment; a trailing "$" means that exact path only. A path takes the page with the
 // longest matching pattern, so "/technician/warranty-check" is Warranty check, not My technician claims.
+export const MANUAL_PAGE = "warranty-manual";
+
 export const PAGES: PageDef[] = [
   { key: "dashboard", label: "Dashboard", group: "Dashboards", patterns: ["*/dashboard"] },
   { key: "msi", label: "Major Service Indicators", group: "Dashboards", patterns: ["*/msi"] },
@@ -30,6 +33,8 @@ export const PAGES: PageDef[] = [
   { key: "my-claims", label: "My technician claims (technicians)", group: "Warranty", patterns: ["/technician"] },
   { key: "warranty-check", label: "Warranty check (technicians)", group: "Warranty", patterns: ["/technician/warranty-check"] },
   { key: "rejected-claims", label: "Rejected Claims", group: "Warranty", patterns: ["*/rejected-claims"] },
+  // Warranty officers only until they open it to a role or a person.
+  { key: MANUAL_PAGE, label: "Warranty Manual", group: "Warranty", patterns: ["*/manual"], defaultLevel: "hidden" },
   { key: "technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Technical", patterns: ["*/technical-inquiries", "*/verification-codes"] },
   { key: "documents", label: "Warranty and Technical Documents", group: "Technical", patterns: ["*/documents"] },
   { key: "complaints", label: "Complaints", group: "Service", patterns: ["*/complaints"] },
@@ -44,21 +49,26 @@ export const PAGES: PageDef[] = [
 
 /** The roles the officers set access for (each with the pages its menu has today). */
 export const ACCESS_ROLES: { role: string; label: string; pages: string[] }[] = [
-  { role: "manager", label: "Manager", pages: ["dashboard", "msi", "workshop-kpi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue"] },
-  { role: "national_manager", label: "National manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "sub-dealer", "documents", "complaints", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue"] },
-  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue"] },
-  { role: "service_manager", label: "Service manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue"] },
-  { role: "service_advisor", label: "Service advisor", pages: ["dashboard", "msi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue"] },
-  { role: "queue_user", label: "Queue user (advisors, reception)", pages: ["dashboard", "msi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue"] },
-  { role: "technical", label: "Technical team", pages: ["technical-inquiries", "documents", "maintenance-schedule"] },
-  { role: "workshop_supervisor", label: "Workshop supervisor", pages: ["dashboard", "workshop-kpi", "audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control"] },
-  { role: "team_leader", label: "Team leader", pages: ["audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars"] },
-  { role: "technician", label: "Technician", pages: ["my-claims", "warranty-check", "maintenance-schedule"] },
-  { role: "quality_controller", label: "Quality controller", pages: ["quality-control", "maintenance-schedule"] },
+  { role: "manager", label: "Manager", pages: ["dashboard", "msi", "workshop-kpi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
+  { role: "national_manager", label: "National manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "sub-dealer", "documents", "complaints", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
+  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue", MANUAL_PAGE] },
+  { role: "service_manager", label: "Service manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
+  { role: "service_advisor", label: "Service advisor", pages: ["dashboard", "msi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },
+  { role: "queue_user", label: "Queue user (advisors, reception)", pages: ["dashboard", "msi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },
+  { role: "technical", label: "Technical team", pages: ["technical-inquiries", "documents", "maintenance-schedule", MANUAL_PAGE] },
+  { role: "workshop_supervisor", label: "Workshop supervisor", pages: ["dashboard", "workshop-kpi", "audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", MANUAL_PAGE] },
+  { role: "team_leader", label: "Team leader", pages: ["audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars", MANUAL_PAGE] },
+  { role: "technician", label: "Technician", pages: ["my-claims", "warranty-check", "maintenance-schedule", MANUAL_PAGE] },
+  { role: "quality_controller", label: "Quality controller", pages: ["quality-control", "maintenance-schedule", MANUAL_PAGE] },
   { role: "quality_supervisor", label: "Quality supervisor", pages: ["quality-control"] },
-  { role: "claims_reviewer", label: "Claims reviewer", pages: ["technician-claims"] },
-  { role: "data_analyst", label: "Data analyst", pages: ["sub-dealer"] },
+  { role: "claims_reviewer", label: "Claims reviewer", pages: ["technician-claims", MANUAL_PAGE] },
+  { role: "data_analyst", label: "Data analyst", pages: ["sub-dealer", MANUAL_PAGE] },
 ];
+
+/** The level of a page when nothing is set for it. */
+export function defaultLevelOf(key: string): PageLevel {
+  return PAGES.find((p) => p.key === key)?.defaultLevel ?? "edit";
+}
 
 /** How well a pattern fits a path: the number of its segments, or -1. */
 function fit(pattern: string, path: string): number {

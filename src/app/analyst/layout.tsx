@@ -4,7 +4,7 @@ import { NavBar } from "@/components/nav-bar";
 import { feedbackLink } from "@/lib/feedback-server";
 
 /** The data analyst: the Sub-Dealer Analytics page and nothing else (plus Feedback to the warranty team, as every role has). */
-const LINKS = [{ href: "/analyst/sub-dealer", label: "Sub-Dealer Analytics" }];
+const LINKS = [{ href: "/analyst/sub-dealer", label: "Sub-Dealer Analytics" }, { href: "/analyst/manual", label: "Warranty Manual" }];
 
 export default async function AnalystLayout({ children }: { children: ReactNode }) {
   const user = await requireRole("data_analyst");

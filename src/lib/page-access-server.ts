@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { PageAccess, PageLevel } from "./page-access";
+import { PAGES, defaultLevelOf, type PageAccess, type PageLevel } from "./page-access";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const pageAccessTable = () => (createAdminClient() as any).from("self_audit_page_access");
@@ -21,7 +21,7 @@ async function allRules(): Promise<Map<string, PageAccess>> {
     if (!error)
       for (const r of (data ?? []) as { role: string; page: string; level: PageLevel }[]) {
         // A role's "edit" is the default (left out); a person's "edit" is kept - it lifts their role's limit.
-        if (r.level === "edit" && !r.role.startsWith(USER_KEY)) continue;
+        if (r.level === "edit" && !r.role.startsWith(USER_KEY) && defaultLevelOf(r.page) === "edit") continue;
         rules.set(r.role, { ...(rules.get(r.role) ?? {}), [r.page]: r.level });
       }
   } catch {
@@ -38,7 +38,9 @@ export const USER_KEY = "user:";
 export async function pageAccessFor(user: { id: string; role: string }): Promise<PageAccess> {
   if (user.role === "officer") return {};
   const rules = await allRules();
-  const access = { ...(rules.get(user.role) ?? {}), ...(rules.get(`${USER_KEY}${user.id}`) ?? {}) };
+  // Pages that are hidden until opened (e.g. the Warranty Manual) start hidden.
+  const defaults = Object.fromEntries(PAGES.filter((p) => p.defaultLevel && p.defaultLevel !== "edit").map((p) => [p.key, p.defaultLevel!]));
+  const access = { ...defaults, ...(rules.get(user.role) ?? {}), ...(rules.get(`${USER_KEY}${user.id}`) ?? {}) };
   // Only what is not "edit" matters (no rule = "edit").
   return Object.fromEntries(Object.entries(access).filter(([, l]) => l !== "edit"));
 }

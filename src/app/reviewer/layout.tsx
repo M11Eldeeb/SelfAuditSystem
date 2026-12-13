@@ -10,7 +10,7 @@ export default async function ReviewerLayout({ children }: { children: ReactNode
   const [waiting, feedback] = await Promise.all([techClaimsWaiting(user), feedbackLink(user.id, "/reviewer/feedback")]);
   return (
     <div className="app-shell-bg flex min-h-screen flex-col">
-      <NavBar user={user} links={[{ href: "/reviewer/technician-claims", label: "Technician Claims", badge: waiting ? String(waiting) : undefined }, feedback]} />
+      <NavBar user={user} links={[{ href: "/reviewer/technician-claims", label: "Technician Claims", badge: waiting ? String(waiting) : undefined }, { href: "/reviewer/manual", label: "Warranty Manual" }, feedback]} />
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">{children}</main>
     </div>
   );

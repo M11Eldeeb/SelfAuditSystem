@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { savePageAccess } from "@/app/actions/page-access";
-import { ACCESS_ROLES, PAGES, PAGE_LEVELS, type PageLevel } from "@/lib/page-access";
+import { ACCESS_ROLES, PAGES, PAGE_LEVELS, defaultLevelOf, type PageLevel } from "@/lib/page-access";
 
 const TONE: Record<PageLevel, string> = {
   hidden: "bg-red-600 text-white ring-red-600",
@@ -22,9 +22,9 @@ export function PageAccessEditor({ initial, canSave }: { initial: Record<string,
   const def = ACCESS_ROLES.find((r) => r.role === role)!;
   const pages = PAGES.filter((p) => all || def.pages.includes(p.key));
   const groups = [...new Set(pages.map((p) => p.group))];
-  const levelOf = (key: string): PageLevel => rules[role]?.[key] ?? "edit";
+  const levelOf = (key: string): PageLevel => rules[role]?.[key] ?? defaultLevelOf(key);
   const set = (key: string, level: PageLevel) => setRules((r) => ({ ...r, [role]: { ...(r[role] ?? {}), [key]: level } }));
-  const changed = (r: string) => Object.entries(rules[r] ?? {}).filter(([, l]) => l !== "edit").length;
+  const changed = (r: string) => Object.entries(rules[r] ?? {}).filter(([k, l]) => l !== defaultLevelOf(k)).length;
 
   async function save() {
     setBusy(true);
@@ -99,7 +99,7 @@ export function PageAccessEditor({ initial, canSave }: { initial: Record<string,
           </div>
         )}
         <p className="text-xs text-neutral-500">
-          &quot;View &amp; edit&quot; keeps the page as the role has it today (a manager stays view only where he is today). This can hide a page or make it view only; it does not open pages of another area to a role.
+          &quot;View &amp; edit&quot; keeps the page as the role has it today (a manager stays view only where he is today). This can hide a page or make it view only; it does not open pages of another area to a role. The Warranty Manual starts hidden for every role: open it here.
         </p>
       </div>
     </div>
