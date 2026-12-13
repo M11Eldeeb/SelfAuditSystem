@@ -95,3 +95,46 @@ export function versionLabel(name: string, family: string): string {
   const v = rest.replace(new RegExp(`^${core.replace(/\s/g, "\\s?")}\\b`, "i"), "").trim();
   return v || "Standard";
 }
+
+/**
+ * A "Service schedule" interval read as kilometres: "Replace every 20,000 KM", "Inspect, replace if needed at 10,000 KM,
+ * then every 20,000 KM", "Replace at 85,000 KM", "Replace at 25K, 45K, 65K KM". Null when it is not one of these.
+ */
+export type ServiceRule = { kind: "replace" | "inspect"; first: number | null; every: number | null; at: number[] };
+const kmOf = (s: string) => {
+  const m = s.replace(/\s/g, "").match(/^([\d,.]+)(k)?/i);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(m[2] ? n * 1000 : n) : null;
+};
+export function parseServiceRule(interval: string): ServiceRule | null {
+  const t = interval.replace(/\s+/g, " ").trim();
+  if (!/^(replace|inspect)/i.test(t)) return null;
+  const kind = /^replace/i.test(t) ? "replace" : "inspect";
+  const everyM = t.match(/every ([\d,.]+(?:\s*k(?!m))?)/i);
+  const every = everyM ? kmOf(everyM[1]) : null;
+  const atM = t.match(/\bat ([\dKk,.\s]+?)\s*(?:km)?\s*(?:,\s*then|$)/i);
+  const at = atM ? (atM[1].match(/\d[\d,.]*\s*k?(?=\s*,\s*\d|\s*$)/gi) ?? []).map(kmOf).filter((x): x is number => !!x) : [];
+  if (!every && !at.length) return null;
+  if (every && at.length === 1) return { kind, first: at[0], every, at: [] };
+  return { kind, first: null, every, at: every ? [] : at };
+}
+
+/** Whether the rule is due at exactly this mileage. */
+export function dueAt(rule: ServiceRule, km: number): boolean {
+  if (km <= 0) return false;
+  if (rule.at.includes(km)) return true;
+  if (rule.first != null) return km === rule.first || (!!rule.every && km > rule.first && (km - rule.first) % rule.every === 0);
+  return !!rule.every && km % rule.every === 0;
+}
+
+/** Every mileage up to `upTo` at which something of the schedule is due, in order. */
+export function servicePoints(rules: ServiceRule[], upTo: number): number[] {
+  const points = new Set<number>();
+  for (const r of rules) {
+    for (const a of r.at) if (a <= upTo) points.add(a);
+    if (r.every) for (let km = r.first ?? r.every; km <= upTo; km += r.every) points.add(km);
+    else if (r.first != null && r.first <= upTo) points.add(r.first);
+  }
+  return [...points].sort((a, b) => a - b);
+}

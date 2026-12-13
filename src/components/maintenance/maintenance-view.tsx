@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ServiceAtMileage } from "./service-at-mileage";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   deleteMaintModel,
@@ -544,6 +545,7 @@ export function MaintenanceView({
           {(selected.photoUrl || canEdit) && (
             <ModelPhoto model={selected} canEdit={canEdit} onError={setError} />
           )}
+          <ServiceAtMileage key={selected.id} items={selected.items} />
           <div className="divide-y divide-neutral-100">
             {sectionsOf(selected.items)
               .filter((s) => s.rows.length)
