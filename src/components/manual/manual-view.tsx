@@ -313,6 +313,7 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
 
 function Editor({ initial, categories, onClose }: { initial: ManualInput; categories: string[]; onClose: (savedId?: string) => void }) {
   const [m, setM] = useState<ManualInput>(initial);
+  const [otherCat, setOtherCat] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Files uploaded in this editor: the ones not in the guide when leaving are deleted.
@@ -372,12 +373,24 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
         </label>
         <label className="block space-y-1">
           <span className="text-[13px] font-semibold text-[#1d1d1f]">Category</span>
-          <input list="manual-categories" value={m.category} onChange={(e) => set({ category: e.target.value })} className={field} />
-          <datalist id="manual-categories">
+          {/* Every category to pick from; "Other…" types a new one (it is in the list from then on). */}
+          <select
+            value={otherCat ? "__other" : m.category}
+            onChange={(e) => {
+              const other = e.target.value === "__other";
+              setOtherCat(other);
+              set({ category: other ? "" : e.target.value });
+            }}
+            className={field}
+          >
             {categories.map((c) => (
-              <option key={c} value={c} />
+              <option key={c} value={c}>
+                {c}
+              </option>
             ))}
-          </datalist>
+            <option value="__other">Other… (type a new category)</option>
+          </select>
+          {otherCat && <input dir="auto" autoFocus value={m.category} onChange={(e) => set({ category: e.target.value })} placeholder="New category" className={field} />}
         </label>
         <label className="block space-y-1">
           <span className="text-[13px] font-semibold text-[#1d1d1f]">When / why (short)</span>
