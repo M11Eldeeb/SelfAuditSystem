@@ -54,6 +54,8 @@ export type DeskBoard = {
   waiting: QueueTicket[];
   /** Tickets called / in service right now (mine first). */
   active: QueueTicket[];
+  /** The advisors with a customer now (for the transfer: "with a customer - next for them"). */
+  withCustomer: string[];
   noShows: QueueTicket[];
   held: QueueTicket[];
   /** Finished with the advisor and waiting in the lounge for the car: the advisor's own; the manager every one. */
@@ -135,6 +137,7 @@ export async function getDeskBoard(branchId: string, kind: Kind): Promise<DeskBo
     me: { id: a.user.id, name: meName(a), role: a.role },
     waiting: rows.filter((tk) => tk.status === "waiting"),
     active: a.role === "manager" ? active : active.filter((tk) => tk.advisor_id === a.user.id),
+    withCustomer: [...new Set(active.map((tk) => tk.advisor_id).filter((id): id is string => !!id))],
     noShows,
     held,
     lounge,
@@ -219,8 +222,15 @@ export async function callNextCustomer(branchId: string, kind: Kind, outOfTurn?:
       const mineCount = (counts as Record<string, number>)[a.user.id] ?? 0;
       if (quick) {
         const team = await branchTeam(branchId, "service");
+        // Whose turn it really is: the advisors at the desk with the fewest (the ones Call next would give it to) - not
+        // everyone with fewer than me, who may be waiting for their own turn too.
+        const all = Object.values(counts as Record<string, number>);
+        const fewest = all.length ? Math.min(...all) : 0;
         const turnOf = team
-          .filter((m) => m.id !== a.user.id && m.presence.status === "available" && ((counts as Record<string, number>)[m.id] ?? 0) < mineCount)
+          .filter((m) => {
+            const n = (counts as Record<string, number>)[m.id] ?? 0;
+            return m.id !== a.user.id && m.presence.status === "available" && n < mineCount && n <= fewest;
+          })
           .map((m) => ({ id: m.id, name: m.name, count: (counts as Record<string, number>)[m.id] ?? 0 }));
         if (outOfTurn?.ticketId === quick.id) {
           const { data } = await admin
@@ -255,6 +265,20 @@ export async function callNextCustomer(branchId: string, kind: Kind, outOfTurn?:
     if (await claim(a, next.id)) return { ticketId: next.id };
   }
   return { error: "The queue is busy - try again. · حاول مرة أخرى." };
+}
+
+/**
+ * A customer another advisor handed to me while I was with a customer: I may take them now, next to the one with me
+ * (both at once), instead of finishing first.
+ */
+export async function takeHandedOver(ticketId: string): Promise<{ error?: string }> {
+  const a = await access();
+  if (a.user.viewOnly) return { error: "View only." };
+  const tk = await ticketFor(a, ticketId);
+  if (!tk || tk.status !== "waiting" || tk.preassigned_advisor_id !== a.user.id || !tk.transferred_from_id) return { error: "This customer is not waiting for you." };
+  const away = await notAvailable(a, tk.branch_id, kindOf(tk));
+  if (away) return { error: away };
+  return (await claim(a, ticketId)) ? {} : { error: "This ticket has already moved on." };
 }
 
 /** "Serve now" on one waiting ticket (managers, and the spare parts desk). */

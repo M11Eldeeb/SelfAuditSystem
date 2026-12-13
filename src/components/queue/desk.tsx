@@ -20,6 +20,7 @@ import {
   ticketAppointment,
   ticketOpenWips,
   ticketQcFindings,
+  takeHandedOver,
   transferToAdvisor,
   transferToManager,
   type DeskAdvisor,
@@ -96,6 +97,8 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
 
   const mine = board.active.filter((tk) => tk.advisor_id === board.me.id);
   const others = board.active.filter((tk) => tk.advisor_id !== board.me.id);
+  // Customers another advisor handed to me while I am with someone: I may take them now as well.
+  const handed = board.waiting.filter((tk) => tk.preassigned_advisor_id === board.me.id && tk.transferred_from_id);
   // The waiting list in the order it will be called (moved to the front first).
   const ordered = callOrder(board.waiting, board.settings);
   const nextUp = ordered[0];
@@ -147,6 +150,29 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
 
       <div className={away && mine.length === 0 ? "hidden" : "grid gap-5 lg:grid-cols-12"}>
         <section className="space-y-4 lg:col-span-5">
+          {!away && mine.length > 0 && handed.length > 0 && (
+            <div className="space-y-2 rounded-2xl bg-sky-50 p-4 ring-1 ring-sky-200">
+              <h2 className="text-sm font-semibold text-sky-950">🔀 Handed to you - your next customer</h2>
+              {handed.map((tk) => (
+                <div key={tk.id} className="flex items-center justify-between gap-3 rounded-xl bg-white p-3 ring-1 ring-sky-100">
+                  <div className="min-w-0 text-sm">
+                    <div className="font-semibold text-neutral-900">
+                      {tk.ticket_number} · {tk.customer_name}
+                    </div>
+                    <div className="text-xs text-neutral-600">
+                      From {tk.transferred_from_name}
+                      {tk.transfer_note && ` · “${tk.transfer_note}”`}
+                    </div>
+                  </div>
+                  <button type="button" disabled={!!busy} onClick={() => run(tk.id, () => takeHandedOver(tk.id), "Customer called.")} className={`${primary} shrink-0 px-3 py-2 text-xs`}>
+                    {busy === tk.id && <Spinner size={12} />} Take now as well
+                  </button>
+                </div>
+              ))}
+              <p className="text-xs text-sky-900">They wait for you, first in your line. Take them now to serve both at once, or finish the customer with you first.</p>
+            </div>
+          )}
+
           {!away && (kind === "service" || mine.length === 0) && (
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-neutral-200/70">
               <button
@@ -499,6 +525,7 @@ export function Desk({ branch, kind, initial }: { branch: { id: string; name: st
         <TransferDialog
           tk={handing}
           team={board.advisors.filter((m) => m.id !== board.me.id && m.id !== handing.advisor_id)}
+          withCustomer={new Set(board.withCustomer)}
           busy={!!busy}
           onCancel={() => setHanding(null)}
           onManager={() => {
@@ -757,7 +784,23 @@ function OutOfTurnList({ list, meId, manager }: { list: OutOfTurn[]; meId: strin
 }
 
 /** Hand the customer to another advisor of the branch (who is told by whom), or to the manager. */
-function TransferDialog({ tk, team, busy, onCancel, onManager, onAdvisor }: { tk: QueueTicket; team: DeskAdvisor[]; busy: boolean; onCancel: () => void; onManager: () => void; onAdvisor: (id: string, note: string) => void }) {
+function TransferDialog({
+  tk,
+  team,
+  withCustomer,
+  busy,
+  onCancel,
+  onManager,
+  onAdvisor,
+}: {
+  tk: QueueTicket;
+  team: DeskAdvisor[];
+  withCustomer: Set<string>;
+  busy: boolean;
+  onCancel: () => void;
+  onManager: () => void;
+  onAdvisor: (id: string, note: string) => void;
+}) {
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
   const here = team.filter((m) => m.presence.status === "available" || m.presence.status === "break");
@@ -779,7 +822,7 @@ function TransferDialog({ tk, team, busy, onCancel, onManager, onAdvisor }: { tk
                 className={`flex items-center justify-between rounded-xl border p-3 text-start ${to === m.id ? "border-brand bg-brand/5 ring-1 ring-brand" : "border-neutral-200 hover:border-brand"}`}
               >
                 <span className="font-semibold text-neutral-900">{m.name}</span>
-                <span className="text-xs text-neutral-500">{m.presence.status === "break" ? "On break - waits for them" : "Available"}</span>
+                <span className="text-xs text-neutral-500">{m.presence.status === "break" ? "On break - waits for them" : withCustomer.has(m.id) ? "With a customer - next for them" : "Available"}</span>
               </button>
             ))}
           </div>
@@ -788,7 +831,7 @@ function TransferDialog({ tk, team, busy, onCancel, onManager, onAdvisor }: { tk
           <span className="mb-1 block text-sm font-semibold text-neutral-800">Note for the advisor (optional)</span>
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Vehicle under warranty, needs a diagnosis" className="h-11 w-full rounded-lg border border-neutral-200 px-3 outline-none focus:border-brand" />
         </label>
-        <p className="text-xs text-neutral-500">The advisor gets the customer at once if free; otherwise the customer waits for that advisor, first in their line.</p>
+        <p className="text-xs text-neutral-500">The advisor gets the customer at once if free; otherwise the customer waits for that advisor, first in their line (they may take them at once as well).</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!to || busy} onClick={() => onAdvisor(to, note)} className={`${primary} flex-1`}>
             Transfer
