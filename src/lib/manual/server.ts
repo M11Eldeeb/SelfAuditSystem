@@ -23,10 +23,12 @@ export function manualFolder(): Promise<string> {
 }
 
 /** A condition / scenario of a step: "Yes", "No", "Scenario A" ... with its own text, files and where to go next. */
-export type ManualBranch = { id: string; label: string; body: string; media: ManualMedia[]; goto: string };
+/** A case may hold its own cases (Yes → Scenario 1 / Scenario 2 ...): `branches`, up to MANUAL_BRANCH_DEPTH levels. */
+export type ManualBranch = { id: string; label: string; body: string; media: ManualMedia[]; goto: string; branches?: ManualBranch[] };
+export const MANUAL_BRANCH_DEPTH = 4;
 
-/** Every file of a guide: the guide's own, its steps' and their conditions'. */
-export const allManualMedia = (r: { steps: { media?: ManualMedia[] | null; branches?: { media?: ManualMedia[] | null }[] | null }[] | null; media: ManualMedia[] | null }): ManualMedia[] => [
-  ...(r.media ?? []),
-  ...(r.steps ?? []).flatMap((s) => [...(s.media ?? []), ...(s.branches ?? []).flatMap((b) => b.media ?? [])]),
-];
+type WithMedia = { media?: ManualMedia[] | null; branches?: WithMedia[] | null };
+const branchMedia = (list: WithMedia[] | null | undefined): ManualMedia[] => (list ?? []).flatMap((b) => [...(b.media ?? []), ...branchMedia(b.branches)]);
+
+/** Every file of a guide: the guide's own, its steps' and their conditions' (at every level). */
+export const allManualMedia = (r: { steps: WithMedia[] | null; media: ManualMedia[] | null }): ManualMedia[] => [...(r.media ?? []), ...branchMedia(r.steps)];

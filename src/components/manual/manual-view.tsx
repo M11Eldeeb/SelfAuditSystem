@@ -224,7 +224,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
                 {s.title && <h3 dir="auto" className="pt-1 text-[15px] font-semibold text-[#1d1d1f]">{s.title}</h3>}
                 {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
                 <MediaGrid list={s.media} />
-                {!!s.branches?.length && <Choices step={s} index={i} steps={m.steps} />}
+                {!!s.branches?.length && <Choices branches={s.branches} index={i} steps={m.steps} />}
               </div>
             </div>
           </li>
@@ -236,17 +236,16 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
 
 /** Where a condition leads: the next step, a chosen step, or the end of the guide. */
 function gotoLabel(goto: string, index: number, steps: ManualStep[]): { text: string; target: string | null } {
-  if (goto === "end") return { text: "End of the guide", target: null };
+  if (goto === "end") return { text: "Close - end of the guide", target: null };
   const at = goto ? steps.findIndex((s) => s.id === goto) : index + 1;
   const step = steps[at];
-  if (!step) return { text: "End of the guide", target: null };
+  if (!step) return { text: "Close - end of the guide", target: null };
   return { text: `Go to step ${at + 1}${step.title ? ` - ${step.title}` : ""}`, target: step.id };
 }
 
 /** A step's conditions / scenarios: pick the one that fits to see what to do (all of them when printed). */
-function Choices({ step, index, steps }: { step: ManualStep; index: number; steps: ManualStep[] }) {
+function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: number; steps: ManualStep[] }) {
   const [pick, setPick] = useState<string | null>(null);
-  const branches = step.branches ?? [];
   return (
     <div className="space-y-2 rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.05]">
       <div className="flex flex-wrap gap-2 print:hidden">
@@ -269,7 +268,9 @@ function Choices({ step, index, steps }: { step: ManualStep; index: number; step
             <div className="text-[13px] font-bold text-[#c4121a]">{b.label}</div>
             {b.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{b.body}</p>}
             <MediaGrid list={b.media} />
-            {next.target ? (
+            {b.branches?.length ? (
+              <Choices branches={b.branches} index={index} steps={steps} />
+            ) : next.target ? (
               <a href={`#step-${next.target}`} className="inline-block text-[13px] font-semibold text-[#c4121a] hover:underline">
                 → {next.text}
               </a>
@@ -363,34 +364,41 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
   );
 }
 
+const MAX_DEPTH = 4; // as the server (MANUAL_BRANCH_DEPTH)
+const branchFiles = (list: ManualBranch[] | undefined): ManualMedia[] => (list ?? []).flatMap((b) => [...b.media, ...branchFiles(b.branches)]);
+
 /** A step's conditions (Yes / No) or scenarios: each with its text, files and the step it leads to. */
 function BranchEdit({
-  step,
+  list,
+  depth,
   index,
   steps,
   field,
   onChange,
   onUploaded,
 }: {
-  step: ManualStep;
+  list: ManualBranch[];
+  depth: number;
   index: number;
   steps: ManualStep[];
   field: string;
   onChange: (b: ManualBranch[]) => void;
   onUploaded: (id: string) => void;
 }) {
-  const list = step.branches ?? [];
   const add = (labels: string[]) => onChange([...list, ...labels.map((label) => ({ id: newId(), label, body: "", media: [], goto: "" }))]);
   const setB = (j: number, patch: Partial<ManualBranch>) => onChange(list.map((b, k) => (k === j ? { ...b, ...patch } : b)));
   return (
     <div className="space-y-2">
       {list.length > 0 && (
         <div className="space-y-2 rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.05]">
-          <div className="text-[12px] font-semibold text-[#6e6e73]">Conditions / scenarios - the reader picks the one that fits (write the question in the step above).</div>
+          <div className="text-[12px] font-semibold text-[#6e6e73]">
+            {depth === 1 ? "Conditions / scenarios - the reader picks the one that fits (write the question in the step above)." : "Inside this case - the reader picks the one that fits (write the question in the case's text above)."}
+          </div>
           {list.map((b, j) => (
             <div key={b.id} className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-black/[0.06]">
               <div className="flex items-center gap-2">
                 <input dir="auto" value={b.label} onChange={(e) => setB(j, { label: e.target.value })} placeholder="e.g. Yes / No / Scenario A" className={`${field} max-w-xs font-semibold`} />
+                {!b.branches?.length && (
                 <select value={b.goto} onChange={(e) => setB(j, { goto: e.target.value })} className={`${field} max-w-xs`} aria-label="Then">
                   <option value="">Then: continue with the next step</option>
                   {steps.map((s, k) =>
@@ -401,14 +409,20 @@ function BranchEdit({
                       </option>
                     ),
                   )}
-                  <option value="end">Then: end of the guide</option>
+                  <option value="end">Then: close (end of the guide)</option>
                 </select>
+                )}
                 <button type="button" onClick={() => onChange(list.filter((_, k) => k !== j))} className="ms-auto rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label={`Remove ${b.label}`}>
                   ×
                 </button>
               </div>
               <textarea dir="auto" rows={2} value={b.body} onChange={(e) => setB(j, { body: e.target.value })} placeholder="What to do in this case" className={field} />
               <MediaEdit list={b.media} onChange={(media) => setB(j, { media })} onUploaded={onUploaded} />
+              {depth < MAX_DEPTH && (
+                <div className="border-s-2 border-neutral-200 ps-3">
+                  <BranchEdit list={b.branches ?? []} depth={depth + 1} index={index} steps={steps} field={field} onChange={(branches) => setB(j, { branches })} onUploaded={onUploaded} />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -419,8 +433,8 @@ function BranchEdit({
             + Condition (Yes / No)
           </button>
         )}
-        <button type="button" onClick={() => add([list.length ? `Scenario ${String.fromCharCode(65 + list.length)}` : "Scenario A"])} className="rounded-lg border border-dashed border-neutral-400 bg-white px-3 py-1.5 text-[12px] font-semibold text-neutral-700 hover:bg-neutral-50">
-          + {list.length ? "Another case" : "Scenario"}
+        <button type="button" onClick={() => add([`Scenario ${list.length + 1}`])} className="rounded-lg border border-dashed border-neutral-400 bg-white px-3 py-1.5 text-[12px] font-semibold text-neutral-700 hover:bg-neutral-50">
+          + {list.length ? "Another case" : depth === 1 ? "Scenarios" : "Scenarios in this case"}
         </button>
       </div>
     </div>
@@ -443,18 +457,19 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
     [steps[i], steps[j]] = [steps[j], steps[i]];
     set({ steps });
   };
-  const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => [...s.media, ...(s.branches ?? []).flatMap((b) => b.media)])].map((f) => f.id));
+  const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => [...s.media, ...branchFiles(s.branches)])].map((f) => f.id));
   const leftOver = (x: ManualInput) => uploaded.current.filter((p) => !usedPaths(x).has(p));
 
   async function save() {
     setBusy(true);
     setError(null);
     const strip = (l: ManualMedia[]) => l.map((x) => ({ id: x.id, kind: x.kind, name: x.name, mime: x.mime }));
+    const stripBranches = (l: ManualBranch[] | undefined): ManualBranch[] => (l ?? []).map((b) => ({ ...b, media: strip(b.media), branches: stripBranches(b.branches) }));
     const r = await saveManual({
       ...m,
       requirements: m.requirements.filter((x) => x.trim()),
       media: strip(m.media),
-      steps: m.steps.map((s) => ({ ...s, media: strip(s.media), branches: (s.branches ?? []).map((b) => ({ ...b, media: strip(b.media) })) })),
+      steps: m.steps.map((s) => ({ ...s, media: strip(s.media), branches: stripBranches(s.branches) })),
     });
     setBusy(false);
     if (r.error) return setError(r.error);
@@ -559,7 +574,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
             </div>
             <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
             <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
-            <BranchEdit step={s} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
+            <BranchEdit list={s.branches ?? []} depth={1} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
           </div>
         ))}
         <button type="button" onClick={() => set({ steps: [...m.steps, { id: newId(), title: "", body: "", media: [] }] })} className="rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-[13px] font-semibold text-neutral-700 hover:bg-white">

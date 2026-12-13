@@ -6,7 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
-import { MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
+import { MANUAL_BRANCH_DEPTH, MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
  * Warranty Manual (migration 0227): how-to guides for the warranty operations. Warranty officers write them; other roles
@@ -93,6 +93,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
   const m = data as Row | null;
   if (!m || (!m.published && !r.edit)) return { error: "This guide is not there any more." };
   const withUrl = (list: ManualMedia[] | null) => (list ?? []).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
+  const urlBranches = (list: ManualBranch[] | undefined): ManualBranch[] => (list ?? []).map((b) => ({ ...b, media: withUrl(b.media), branches: urlBranches(b.branches) }));
   return {
     manual: {
       id: m.id,
@@ -100,7 +101,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       category: m.category,
       summary: m.summary ?? "",
       requirements: m.requirements ?? [],
-      steps: (m.steps ?? []).map((s) => ({ ...s, media: withUrl(s.media), branches: (s.branches ?? []).map((b) => ({ ...b, media: withUrl(b.media) })) })),
+      steps: (m.steps ?? []).map((s) => ({ ...s, media: withUrl(s.media), branches: urlBranches(s.branches) })),
       media: withUrl(m.media),
       published: m.published,
       createdBy: m.created_by_name,
@@ -108,6 +109,20 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       updatedAt: m.updated_at,
     },
   };
+}
+
+/** A step's cases, and the cases inside a case, up to MANUAL_BRANCH_DEPTH levels. */
+function cleanBranches(list: unknown, depth: number): ManualBranch[] {
+  if (depth > MANUAL_BRANCH_DEPTH || !Array.isArray(list)) return [];
+  return list.slice(0, 12).map((b) => ({
+    id: typeof b?.id === "string" && b.id ? b.id.slice(0, 40) : randomUUID(),
+    label: String(b?.label ?? "").trim().slice(0, 120) || "Option",
+    body: String(b?.body ?? "").trim().slice(0, 6000),
+    media: cleanMedia(b?.media),
+    // "" next step, "end" end of the guide, or a step id.
+    goto: String(b?.goto ?? "").slice(0, 40),
+    branches: cleanBranches(b?.branches, depth + 1),
+  }));
 }
 
 const KINDS = new Set(["image", "video", "file"]);
@@ -151,14 +166,7 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     title: String(s.title ?? "").trim().slice(0, 300),
     body: String(s.body ?? "").trim().slice(0, 6000),
     media: cleanMedia(s.media),
-    branches: (Array.isArray(s.branches) ? s.branches : []).slice(0, 12).map((b) => ({
-      id: typeof b.id === "string" && b.id ? b.id.slice(0, 40) : randomUUID(),
-      label: String(b.label ?? "").trim().slice(0, 120) || "Option",
-      body: String(b.body ?? "").trim().slice(0, 6000),
-      media: cleanMedia(b.media),
-      // "" next step, "end" end of the guide, or a step id.
-      goto: String(b.goto ?? "").slice(0, 40),
-    })),
+    branches: cleanBranches(s.branches, 1),
   })).filter((s) => s.title || s.body || s.media.length || s.branches.length);
   const row = {
     title,
