@@ -3,11 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireAnyRole, requireAnyViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendMail } from "@/lib/gmail";
-import { loadPeople, VALID_EMAIL } from "@/lib/mail/people";
-import { siteOrigin } from "@/lib/site-origin";
 import { activeBranches, uploadWaFile, waModels, waScope, waTable, type WaFile, type WaRow } from "@/lib/warranty-activation/server";
-import { WA_FILE_TYPES, WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, choiceLabel, type WaLang } from "@/lib/warranty-activation/options";
+import { WA_FILE_TYPES, WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, type WaLang } from "@/lib/warranty-activation/options";
 
 type FileIn = { base64: string; mimeType: string; name: string } | null;
 
@@ -42,7 +39,7 @@ function newRef(): string {
 
 /**
  * The customer's Warranty Activation request (public page /activate, no sign-in): checked, the invoice and
- * registration card saved in Google Drive, the request saved, and the branch's warranty admins e-mailed.
+ * registration card saved in Google Drive, and the request saved (no e-mail - the branch sees it on Warranty Activations).
  */
 export async function submitWarrantyActivation(input: WaInput): Promise<{ ref?: string; error?: string }> {
   const lang: WaLang = input.lang === "en" ? "en" : "ar";
@@ -116,37 +113,7 @@ export async function submitWarrantyActivation(input: WaInput): Promise<{ ref?: 
       .single();
     if (error || !row) return fail(t.errSend);
 
-    const people = await loadPeople();
-    const to = (people.adminsByBranch.get(branch.id) ?? []).filter((e) => VALID_EMAIL.test(e));
-    const cc = people.officers.filter((e) => VALID_EMAIL.test(e));
-    if (to.length || cc.length) {
-      const link = `${await siteOrigin()}/audit/warranty-activations`;
-      const lines = [
-        `A customer has asked to activate the warranty of their vehicle at ${branch.name}.`,
-        "",
-        `Reference: ${ref}`,
-        `Customer: ${name} - ${phone}`,
-        `VIN: ${vin}`,
-        `Vehicle: ${choiceLabel(WA_MODELS, input.model)} - ${choiceLabel(WA_MILEAGE, input.mileage)}`,
-        `Purchase date: ${purchaseDate}`,
-        `Bought from Jiad Modern Motors: ${input.fromJmm ? "Yes" : `No - showroom: ${showroom}`}`,
-        `Region: ${choiceLabel(WA_REGIONS, input.region)}`,
-        `Comments on the vehicle at purchase: ${comment ?? "None"}`,
-        "",
-        `Please activate the warranty and mark the request as activated in the portal (Warranty Activations):`,
-        link,
-        "",
-        "Warranty Department - Jiad Modern Motors",
-      ];
-      await sendMail({
-        kind: "warranty-activation",
-        to: to.length ? to : cc,
-        cc: to.length ? cc : [],
-        subject: `Warranty activation ${ref} - ${vin} - ${branch.name}`,
-        text: lines.join("\n"),
-        dedupeKey: `warranty-activation:${row.id}`,
-      });
-    }
+    // No e-mail: the branch sees the request on Warranty Activations (e-mails stopped at the officers' request).
     revalidatePath("/admin/warranty-activations");
     revalidatePath("/audit/warranty-activations");
     return { ref: row.ref as string };
