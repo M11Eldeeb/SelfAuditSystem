@@ -11,7 +11,7 @@ type Client = SupabaseClient<Database>;
  * pulled out server-side by PostgREST's ->> operator instead of shipping the
  * whole ~80-key raw_row per claim.
  */
-type DashboardClaim = {
+export type DashboardClaim = {
   branch_id: string;
   claim_number: string;
   work_order_no: string | null;
@@ -25,6 +25,7 @@ type DashboardClaim = {
   first_submit: string | null;
   verification: string | null;
   settlement: string | null;
+  settlement_order: string | null;
   adjusted: string | null;
   part_before: string | null;
   part_adjusted: string | null;
@@ -56,6 +57,7 @@ const CLAIM_SELECT = [
   'first_submit:raw_row->>"First Submit Date"',
   'verification:raw_row->>"Verification Date"',
   'settlement:raw_row->>"Settlement Date"',
+  'settlement_order:raw_row->>"Settlement Order"',
   'adjusted:raw_row->>"Adjusted Claim TOL."',
   'part_before:raw_row->>"Part TOL. Before Adjustment"',
   'part_adjusted:raw_row->>"Adjusted Part TOL."',
@@ -132,19 +134,17 @@ const CONCURRENCY = 4;
  * the whole range paged with range() re-sorts the full result for every
  * page and times out on a 12-month range (~25,000 claims).
  */
-async function fetchClaims(supabase: Client, branchIds: string[], months: string[]): Promise<DashboardClaim[]> {
+async function fetchClaims(supabase: Client, branchIds: string[], months: string[], settlement?: string): Promise<DashboardClaim[]> {
+  // One SAIC settlement number: its claims, whatever their repair-end month (read off the settlement-order index).
+  const slices: (string | null)[] = settlement ? [null] : months;
   const tasks = branchIds.flatMap((branchId) =>
-    months.map((m) => async () => {
+    slices.map((m) => async () => {
       const raw = await fetchPaged<DashboardClaim>(
-        (from, to) =>
-          supabase
-            .from("self_audit_claims")
-            .select(CLAIM_SELECT)
-            .eq("branch_id", branchId)
-            .gte("repair_end_date", `${m}-01`)
-            .lte("repair_end_date", monthEnd(m))
-            .order("id")
-            .range(from, to),
+        (from, to) => {
+          let q = supabase.from("self_audit_claims").select(CLAIM_SELECT).eq("branch_id", branchId);
+          q = m ? q.gte("repair_end_date", `${m}-01`).lte("repair_end_date", monthEnd(m)) : q.eq('raw_row->>"Settlement Order"', settlement!);
+          return q.order("id").range(from, to);
+        },
         "claims"
       );
       // The main part comes from self_audit_claim_main_part (the claims sheet has no part-name column).
@@ -156,6 +156,12 @@ async function fetchClaims(supabase: Client, branchIds: string[], months: string
     })
   );
   return (await runPooled(tasks, CONCURRENCY)).flat();
+}
+
+/** The claims behind a dashboard (same branches, months / settlement number; submitted claims only), for the export. */
+export async function dashboardClaims(supabase: Client, branchIds: string[], from: string, to: string, settlement?: string): Promise<DashboardClaim[]> {
+  const rows = await fetchClaims(supabase, branchIds, listMonths(from, to), settlement);
+  return rows.filter((c) => !UNSUBMITTED_STATUSES.has(c.status ?? ""));
 }
 
 // --- date & number helpers ----------------------------------------------------
@@ -497,14 +503,14 @@ function periodInfo(opts: Range) {
  */
 export async function getClaimSide(
   supabase: Client,
-  opts: Range & { branches: { id: string; name: string }[] }
+  opts: Range & { branches: { id: string; name: string }[]; settlement?: string }
 ): Promise<ClaimSide> {
   const branchIds = opts.branches.map((b) => b.id);
   const branchName = new Map(opts.branches.map((b) => [b.id, b.name]));
   const { months, fromDate, toDate, periodEnd, days } = periodInfo(opts);
 
   const [allClaims, doNotScrap, scrapRequests] = await Promise.all([
-    fetchClaims(supabase, branchIds, months),
+    fetchClaims(supabase, branchIds, months, opts.settlement),
     fetchPaged<{
       branch_id: string;
       part_no: string | null;

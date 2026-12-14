@@ -1,7 +1,7 @@
 import { getQcCoverageBoth } from "@/lib/qc/coverage";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/dashboard/kpis";
-import { getCachedClaimSide, getCachedForecast, getCachedTrends } from "@/lib/dashboard/cache";
+import { getCachedClaimSide, getCachedForecast, getCachedTrends, cleanSettlement, getSettlementOrders } from "@/lib/dashboard/cache";
 import { displayFont } from "@/components/dashboard/font";
 import { resolveMonthRange } from "@/lib/dashboard/range";
 import { KpiDashboard } from "@/components/dashboard/kpi-dashboard";
@@ -22,7 +22,7 @@ export const maxDuration = 60;
 export default async function AdminDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string | string[]; from?: string; to?: string; tab?: string; qc?: string; sheets?: string; detail?: string }>;
+  searchParams: Promise<{ settlement?: string; branch?: string | string[]; from?: string; to?: string; tab?: string; qc?: string; sheets?: string; detail?: string }>;
 }) {
   const user = await requireRole("officer");
   // A manager (view only, every branch) gets the slimmer Warranty Overview + Audits view: no trends, forecast, prior approvals or rejected-claims diary.
@@ -30,6 +30,8 @@ export default async function AdminDashboardPage({
   // The national manager gets the officer's dashboard (view only) with an Audits tab and a rejected-claims card.
   const national = user.managerKind === "national_manager";
   const params = await searchParams;
+  // One SAIC settlement number: the claim KPIs over its claims only.
+  const settlement = cleanSettlement(params.settlement);
   // Reconciliation moved to its own page in the sidebar.
   if (params.tab === "reconciliation") redirect("/admin/reconciliation");
   const { from, to, clamped } = resolveMonthRange(params);
@@ -46,7 +48,7 @@ export default async function AdminDashboardPage({
       ? allBranches.filter((b) => selectedBranchIds.has(b.id))
       : (branches ?? []).filter((b) => b.active).map(({ id, name }) => ({ id, name }));
 
-  const claimSide = getCachedClaimSide(scopeBranches, from, to);
+  const claimSide = getCachedClaimSide(scopeBranches, from, to, settlement);
   // Not awaited: the trends tab streams in once ready, so the rest of the
   // dashboard isn't held up by the 7-month comparison. Started only after the
   // claims side is done, so the two don't hit the database at the same time.
@@ -84,6 +86,8 @@ export default async function AdminDashboardPage({
   return (
     <div className={`${displayFont.variable} relative left-1/2 w-[min(96rem,calc(100vw-var(--sidebar-w,0px)-2rem))] -translate-x-1/2`}>
       <KpiDashboard
+        settlement={settlement}
+        settlementOrders={await getSettlementOrders()}
         // The national manager's menu switches between two dashboards on this one page: start afresh on each.
         key={national && params.tab === "quality" ? "quality" : "warranty"}
         data={data}

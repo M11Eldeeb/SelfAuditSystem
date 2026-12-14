@@ -2,7 +2,7 @@ import { getQcCoverageBoth } from "@/lib/qc/coverage";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/dashboard/kpis";
-import { getCachedClaimSide } from "@/lib/dashboard/cache";
+import { getCachedClaimSide, cleanSettlement, getSettlementOrders } from "@/lib/dashboard/cache";
 import { displayFont } from "@/components/dashboard/font";
 import { resolveMonthRange } from "@/lib/dashboard/range";
 import { KpiDashboard } from "@/components/dashboard/kpi-dashboard";
@@ -21,10 +21,12 @@ export const maxDuration = 60;
 export default async function BranchDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; tab?: string; qc?: string }>;
+  searchParams: Promise<{ settlement?: string; from?: string; to?: string; tab?: string; qc?: string }>;
 }) {
   const user = await requireRole("branch_admin");
   const params = await searchParams;
+  // One SAIC settlement number: the claim KPIs over its claims only.
+  const settlement = cleanSettlement(params.settlement);
   const { from, to, clamped } = resolveMonthRange(params);
   const qcRange = parseQcRange(params.qc);
   const supabase = await createClient();
@@ -48,11 +50,13 @@ export default async function BranchDashboardPage({
   const quality = getQcAnalysis(user, { range: qcRange });
   const qcCoverage = getQcCoverageBoth(user, { range: qcRange });
   quality?.catch(() => {});
-  const data = await getDashboardData(supabase, { branches: scopeBranches, from, to }, getCachedClaimSide(scopeBranches, from, to));
+  const data = await getDashboardData(supabase, { branches: scopeBranches, from, to }, getCachedClaimSide(scopeBranches, from, to, settlement));
 
   return (
     <div className={`${displayFont.variable} relative left-1/2 w-[min(96rem,calc(100vw-var(--sidebar-w,0px)-2rem))] -translate-x-1/2`}>
       <KpiDashboard
+        settlement={settlement}
+        settlementOrders={await getSettlementOrders()}
         data={data}
         tab={parseTab(params.tab, false, manager, false, manager)}
         basePath="/audit/dashboard"

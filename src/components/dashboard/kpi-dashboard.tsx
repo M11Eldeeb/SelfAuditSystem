@@ -101,6 +101,8 @@ export function KpiDashboard({
   auditsPanel,
   hasSubDealer = false,
   only,
+  settlement,
+  settlementOrders = [],
 }: {
   data: DashboardData;
   tab: DashboardTab;
@@ -144,6 +146,10 @@ export function KpiDashboard({
   hasSubDealer?: boolean;
   /** Only these tabs (the reception manager: the Overview alone). */
   only?: DashboardTab[];
+  /** One SAIC settlement number picked: the claim KPIs are over its claims only (whatever their repair-end month). */
+  settlement?: string;
+  /** The settlement numbers to pick from (newest first). */
+  settlementOrders?: string[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -203,13 +209,23 @@ export function KpiDashboard({
     return () => window.removeEventListener("kpi-tab", onTab);
   }, [tabs, router, basePath]);
 
-  const buildUrl = (next: { tab?: DashboardTab; from?: string; to?: string; branches?: string[]; qc?: QcRangeKey }) => {
+  const buildUrl = (next: { tab?: DashboardTab; from?: string; to?: string; branches?: string[]; qc?: QcRangeKey; settlement?: string }) => {
     const qs = new URLSearchParams({ tab: next.tab ?? tab, from: next.from ?? from, to: next.to ?? to, qc: next.qc ?? qcRange });
     for (const b of next.branches ?? selectedBranchIds) qs.append("branch", b);
+    const so = next.settlement ?? settlement ?? "";
+    if (so) qs.set("settlement", so);
     return `${basePath}?${qs.toString()}`;
   };
+  // The claims behind the figures (the same branches, months and settlement number) as an Excel file.
+  const exportHref = (() => {
+    const qs = new URLSearchParams({ from, to, view: basePath });
+    for (const b of selectedBranchIds) qs.append("branch", b);
+    if (settlement) qs.set("settlement", settlement);
+    return `/api/dashboard/claims-export?${qs.toString()}`;
+  })();
+  const [soText, setSoText] = useState(settlement ?? "");
 
-  const navigate = (next: { from?: string; to?: string; branches?: string[]; qc?: QcRangeKey }) => {
+  const navigate = (next: { from?: string; to?: string; branches?: string[]; qc?: QcRangeKey; settlement?: string }) => {
     startTransition(() => router.push(buildUrl(next), { scroll: false }));
   };
 
@@ -374,7 +390,52 @@ export function KpiDashboard({
               })}
             </div>
             {rangeClamped && <span className="text-xs text-amber-700">Range limited to the 12 months ending at &quot;to&quot;.</span>}
+            <form
+              className="space-y-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                navigate({ settlement: soText.trim() });
+              }}
+            >
+              <Label>Settlement number</Label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  list="kpi-settlement-orders"
+                  value={soText}
+                  onChange={(e) => setSoText(e.target.value)}
+                  onBlur={() => soText.trim() !== (settlement ?? "") && navigate({ settlement: soText.trim() })}
+                  placeholder="All"
+                  dir="ltr"
+                  className={`block w-44 ${inputClass}`}
+                />
+                <datalist id="kpi-settlement-orders">
+                  {settlementOrders.slice(0, 500).map((o) => (
+                    <option key={o} value={o} />
+                  ))}
+                </datalist>
+                {settlement && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSoText("");
+                      navigate({ settlement: "" });
+                    }}
+                    className="rounded-lg px-2 py-1 text-[13px] font-semibold text-[#c4121a] hover:bg-[#c4121a]/5"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </form>
+            <a href={exportHref} className="ms-auto rounded-xl bg-[#1d1d1f] px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-black" download>
+              ⬇ Export claims (Excel)
+            </a>
           </div>
+          )}
+          {settlement && tab !== "quality" && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900 ring-1 ring-amber-200">
+              Settlement <strong dir="ltr">{settlement}</strong>: the claim figures are over this settlement&apos;s claims only, whatever their repair-end month.
+            </p>
           )}
           {isOfficer && (
             <div className="flex flex-wrap items-center gap-1.5">
