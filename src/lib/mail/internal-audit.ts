@@ -80,9 +80,10 @@ export async function planInternalAuditNotice(auditId: string): Promise<PlannedM
 }
 
 /**
- * "Internal Audit Results": to the branch's admins, with the results PDF attached, a button to the audit on the
- * portal and one to its Google Drive folder (Internal Audit / branch / month). Null until the audit is finalized
- * (or for all branches). A saved template without the {link} / {drive_link} lines gets them added at the end.
+ * "Internal Audit Results": to the branch's admins, with the results PDF attached and a button to the audit on the
+ * portal. No Google Drive button (the folder usually holds only that PDF); the folder is still made and shared with
+ * the recipients, so the Drive button on the portal works for them. Null until the audit is finalized (or for all
+ * branches). A saved template without the {link} line gets it added at the end.
  */
 export async function planInternalAuditResults(auditId: string, origin: string): Promise<(PlannedMail & { driveFolderId: string | null }) | null> {
   const admin = createAdminClient();
@@ -106,23 +107,19 @@ export async function planInternalAuditResults(auditId: string, origin: string):
     branch: report.branchName,
     score: String(report.overallScore),
     link: `${origin}/audit/internal-audit/${auditId}`,
-    drive_link: driveFolderId ? `https://drive.google.com/drive/folders/${driveFolderId}` : "",
   };
-  // Older saved templates do not have the link lines: add them just before the sign-off.
-  let body = t.body;
+  // A saved template may still have the old Drive line: it is dropped. One without the other lines gets them added
+  // just before the sign-off.
+  let body = t.body.split(/\n{2,}/).filter((p) => !p.includes("{drive_link}")).join("\n\n");
   const extra = [
     !body.includes("{departments}") ? "{departments}" : null,
     !body.includes("{link}") ? "View the audit on the portal: {link}" : null,
-    !body.includes("{drive_link}") && driveFolderId ? "Audit files on Google Drive: {drive_link}" : null,
   ].filter(Boolean);
   if (extra.length) {
     const parts = body.trim().split(/\n{2,}/);
     const signOff = parts.length > 1 ? parts.pop()! : "";
     body = [...parts, ...extra, signOff].filter(Boolean).join("\n\n");
   }
-  // No Drive folder (Drive not connected): drop the Drive line rather than send an empty button.
-  if (!driveFolderId) body = body.split(/\n{2,}/).filter((p) => !p.includes("{drive_link}")).join("\n\n");
-
   const mail = composeMail({ subject: t.subject, body }, vars, undefined, report.departmentScores.map((d) => ({ label: d.label, pct: d.pct })));
   return {
     driveFolderId,
