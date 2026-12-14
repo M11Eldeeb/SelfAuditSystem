@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { PublicShell, Spinner } from "@/components/queue/public-shell";
 import { shrinkPhoto } from "@/components/courtesy/signature-pad";
+import { readRegistration } from "@/components/courtesy/registration-ocr";
 import { submitWarrantyActivation } from "@/app/actions/warranty-activation";
 import { ServiceSchedule } from "@/components/warranty-activation/service-schedule";
 import { WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, type Choice, type WaLang } from "@/lib/warranty-activation/options";
@@ -45,6 +46,7 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
   const [registration, setRegistration] = useState<Picked | null>(null);
   const [hasComment, setHasComment] = useState<boolean | null>(null);
   const [comment, setComment] = useState("");
+  const [reading, setReading] = useState<"idle" | "busy" | "done" | "fail">("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
 
   function reset() {
     setName(""); setPhone(""); setVin(""); setPurchaseDate(""); setModel(""); setMileage(""); setRegion(""); setBranch(presetBranch);
-    setFromJmm(null); setShowroom(""); setInvoice(null); setRegistration(null); setHasComment(null); setComment(""); setDone(null); setError(null);
+    setFromJmm(null); setShowroom(""); setInvoice(null); setRegistration(null); setHasComment(null); setComment(""); setDone(null); setError(null); setReading("idle");
   }
 
   async function submit() {
@@ -171,6 +173,34 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
 
           <section className={card}>
             {section(t.sVehicle, 2)}
+            <label className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 py-3 text-sm font-bold ${reading === "busy" ? "border-neutral-300 text-neutral-500" : "border-[#c4121a]/40 text-[#c4121a] hover:bg-red-50"}`}>
+              {reading === "busy" ? <Spinner /> : <span aria-hidden="true">📷</span>}
+              {reading === "busy" ? t.reading : t.readCard}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={reading === "busy"}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setReading("busy");
+                  // The same photo is the registration card attachment (asked when the car was bought elsewhere).
+                  if (!registration) void readFile(f).then((p) => p && setRegistration((cur) => cur ?? p));
+                  try {
+                    const r = await readRegistration(f);
+                    const v = (r.vin ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 17);
+                    if (v) setVin(v);
+                    setReading(v ? "done" : "fail");
+                  } catch {
+                    setReading("fail");
+                  }
+                }}
+              />
+            </label>
+            {reading === "done" && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{t.readDone}</p>}
+            {reading === "fail" && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{t.readFail}</p>}
             <div>
               <label className={label} htmlFor="wa-vin">
                 {t.vin}
