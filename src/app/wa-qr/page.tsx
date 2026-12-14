@@ -52,14 +52,17 @@ export default async function WaQrPage({ searchParams }: { searchParams: Promise
               </div>
             </div>
             <div className="flex flex-1 items-center justify-center p-[1.5mm]">
-              <div style={{ width: `${size * 0.56}cm`, height: `${size * 0.56}cm` }} dangerouslySetInnerHTML={{ __html: svg }} className="[&>svg]:h-full [&>svg]:w-full" />
+              <div style={{ width: `${size * 0.5}cm`, height: `${size * 0.5}cm` }} dangerouslySetInnerHTML={{ __html: svg }} className="[&>svg]:h-full [&>svg]:w-full" />
             </div>
-            <div className="bg-[#c4121a] px-[1mm] py-[0.8mm] text-white" style={{ height: `${size * 0.22}cm` }}>
-              <p className="font-bold whitespace-nowrap" style={{ fontSize: `${size * 1.45}pt` }}>
-                <span dir="rtl">تحديث بيانات الضمان</span> | Warranty Information Update
+            <div className="flex flex-col justify-center bg-[#c4121a] px-[1mm] text-white leading-tight" style={{ height: `${size * 0.27}cm` }}>
+              <p dir="rtl" className="font-bold whitespace-nowrap" style={{ fontSize: `${size * 1.5}pt` }}>
+                تحديث بيانات الضمان
               </p>
-              <p className="whitespace-nowrap text-white/90" style={{ fontSize: `${size * 1.05}pt` }}>
-                <span dir="rtl">امسح الرمز لتحديث بيانات ضمان مركبتك</span> · Scan to update
+              <p className="font-bold whitespace-nowrap" style={{ fontSize: `${size * 1.2}pt` }}>
+                Warranty Information Update
+              </p>
+              <p className="whitespace-nowrap text-white/90" style={{ fontSize: `${size * 0.9}pt` }}>
+                <span dir="rtl">امسح الرمز</span> · Scan the code
               </p>
             </div>
           </div>
