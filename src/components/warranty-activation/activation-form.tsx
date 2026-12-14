@@ -145,6 +145,29 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
           <button type="button" onClick={reset} className="mt-2 rounded-xl bg-black/5 px-4 py-2 text-sm font-semibold text-neutral-800 hover:bg-black/10">
             {t.another}
           </button>
+          <div className="space-y-2 pt-4 text-start">
+            <p className="text-sm font-bold text-neutral-900">{ar ? "مستندات مهمة" : "Important documents"}</p>
+            {[
+              { href: "/warranty/warranty-terms-and-conditions.pdf", icon: "🛡️", title: ar ? "شروط وأحكام الضمان" : "Warranty terms and conditions", sub: ar ? "ما يغطيه ضمان مركبتك وشروطه" : "What your vehicle's warranty covers and its conditions" },
+              { href: "/warranty/our-branches.pdf", icon: "📍", title: ar ? "فروعنا - مراكز الخدمة" : "Our branches - service centers", sub: ar ? "مواقع مراكز الخدمة والرقم المجاني" : "Service center locations and the toll-free number" },
+            ].map((d) => (
+              <div key={d.href} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-xl" aria-hidden>
+                  {d.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-neutral-900">{d.title}</p>
+                  <p className="text-xs text-neutral-500">{d.sub}</p>
+                </div>
+                <a href={d.href} target="_blank" rel="noreferrer" className="rounded-lg bg-[#c4121a] px-3 py-2 text-xs font-bold text-white hover:bg-[#a50f16]">
+                  {ar ? "عرض" : "View"}
+                </a>
+                <a href={d.href} download className="rounded-lg bg-black/5 px-2.5 py-2 text-xs font-bold text-neutral-800 hover:bg-black/10" aria-label={ar ? "تنزيل" : "Download"}>
+                  ⬇
+                </a>
+              </div>
+            ))}
+          </div>
           <div className="pt-4 text-start">
             <BranchLocator lang={lang} codes={branches.map((b) => b.code)} selected={branch} />
           </div>
