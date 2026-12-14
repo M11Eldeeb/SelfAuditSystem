@@ -16,6 +16,7 @@ import {
   type ManualStep,
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
+import { LinkPicker, RichText } from "@/components/manual/rich-text";
 import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
@@ -191,7 +192,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
           {!m.published && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 normal-case">Draft - only the people who write the manual see it</span>}
         </div>
         <h1 dir="auto" className="mt-1 text-2xl font-bold tracking-tight text-[#1d1d1f]">{m.title}</h1>
-        {m.summary && <p dir="auto" className="mt-2 whitespace-pre-wrap text-[15px] text-[#3a3a3c]">{m.summary}</p>}
+        {m.summary && <p dir="auto" className="mt-2 whitespace-pre-wrap text-[15px] text-[#3a3a3c]"><RichText text={m.summary} /></p>}
         <p className="mt-2 text-[12px] text-[#8e8e93]">
           Updated {fmtDay(m.updatedAt)}
           {m.updatedBy ? ` by ${m.updatedBy}` : ""}
@@ -205,7 +206,9 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
             {m.requirements.map((r, i) => (
               <li key={i} dir="auto" className="flex gap-2 text-[14px] text-amber-950">
                 <span aria-hidden>☐</span>
-                {r}
+                <span>
+                  <RichText text={r} />
+                </span>
               </li>
             ))}
           </ul>
@@ -271,17 +274,17 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
                 )}
                 {s.hidden &&
                   (s.othersText ? (
-                    <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-sky-50 p-3 text-[14px] leading-relaxed text-sky-950 ring-1 ring-sky-200">{s.othersText}</p>
+                    <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-sky-50 p-3 text-[14px] leading-relaxed text-sky-950 ring-1 ring-sky-200"><RichText text={s.othersText} /></p>
                   ) : (
                     <p className="text-[13px] italic text-[#8e8e93]">The details of this step are for {s.onlyFor?.map(manualRoleLabel).join(", ")} only.</p>
                   ))}
                 {!s.hidden && !!s.onlyFor?.length && s.othersText && (
                   <div className="rounded-xl bg-sky-50 p-3 ring-1 ring-sky-200">
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">The others see</div>
-                    <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-sky-950">{s.othersText}</p>
+                    <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-sky-950"><RichText text={s.othersText} /></p>
                   </div>
                 )}
-                {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{s.body}</p>}
+                {s.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]"><RichText text={s.body} /></p>}
                 <MediaGrid list={s.media} />
                 {s.tool === "warranty_start" && <WarrantyStartTool />}
                 {!!s.branches?.length && <Choices branches={s.branches} index={i} steps={m.steps} />}
@@ -366,7 +369,7 @@ function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: 
         return (
           <div key={b.id} className={`space-y-2 rounded-lg bg-white p-3 ring-1 ring-black/[0.06] ${pick === b.id ? "" : "hidden print:block"}`}>
             <div className="text-[13px] font-bold text-[#c4121a]">{b.label}</div>
-            {b.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]">{b.body}</p>}
+            {b.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]"><RichText text={b.body} /></p>}
             <MediaGrid list={b.media} />
             {b.branches?.length ? (
               <Choices branches={b.branches} index={index} steps={steps} />
@@ -517,6 +520,7 @@ function BranchEdit({
                 </button>
               </div>
               <textarea dir="auto" rows={2} value={b.body} onChange={(e) => setB(j, { body: e.target.value })} placeholder="What to do in this case" className={field} />
+              <LinkPicker onPick={(t) => setB(j, { body: `${b.body}${b.body && !b.body.endsWith(" ") ? " " : ""}${t}` })} />
               <MediaEdit list={b.media} onChange={(media) => setB(j, { media })} onUploaded={onUploaded} />
               {depth < MAX_DEPTH && (
                 <div className="border-s-2 border-neutral-200 ps-3">
@@ -735,6 +739,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
               </div>
             )}
             <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
+            <LinkPicker onPick={(t) => setStep(i, { body: `${s.body}${s.body && !s.body.endsWith(" ") ? " " : ""}${t}` })} />
             <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
             <BranchEdit list={s.branches ?? []} depth={1} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
           </div>
