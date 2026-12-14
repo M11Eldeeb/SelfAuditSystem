@@ -35,6 +35,7 @@ export const PAGES: PageDef[] = [
   { key: "rejected-claims", label: "Rejected Claims", group: "Warranty", patterns: ["*/rejected-claims"] },
   // Warranty officers only until they open it to a role or a person.
   { key: MANUAL_PAGE, label: "Warranty Manual", group: "Warranty", patterns: ["*/manual"], defaultLevel: "hidden" },
+  { key: "warranty-activations", label: "Warranty Activations", group: "Warranty", patterns: ["*/warranty-activations"] },
   { key: "technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Technical", patterns: ["*/technical-inquiries", "*/verification-codes"] },
   { key: "documents", label: "Warranty and Technical Documents", group: "Technical", patterns: ["*/documents"] },
   { key: "complaints", label: "Complaints", group: "Service", patterns: ["*/complaints"] },
@@ -51,7 +52,7 @@ export const PAGES: PageDef[] = [
 export const ACCESS_ROLES: { role: string; label: string; pages: string[] }[] = [
   { role: "manager", label: "Manager", pages: ["dashboard", "msi", "workshop-kpi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
   { role: "national_manager", label: "National manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "sub-dealer", "documents", "complaints", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
-  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue", MANUAL_PAGE] },
+  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue", MANUAL_PAGE, "warranty-activations"] },
   { role: "service_manager", label: "Service manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
   { role: "service_advisor", label: "Service advisor", pages: ["dashboard", "msi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },
   { role: "queue_user", label: "Queue user (advisors, reception)", pages: ["dashboard", "msi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },

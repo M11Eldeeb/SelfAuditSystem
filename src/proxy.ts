@@ -43,8 +43,8 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   // The customer queue's public pages (joining at the branch, the ticket page, find my ticket, the branch TV) and its
-  // alert service worker need no sign-in.
-  const isPublicPath = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/q/") || pathname.startsWith("/cc/") || pathname === "/queue-sw.js";
+  // alert service worker, and the customer's Warranty Activation form (/activate) need no sign-in.
+  const isPublicPath = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/q/") || pathname.startsWith("/cc/") || pathname === "/activate" || pathname === "/queue-sw.js";
 
   if (!user && !isPublicPath) {
     const loginUrl = new URL("/login", request.url);

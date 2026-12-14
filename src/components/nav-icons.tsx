@@ -51,6 +51,7 @@ function keyFor(href: string, label: string): string {
   if (h.includes("tab=quality")) return "quality";
   if (h.endsWith("/manual")) return "manual";
   if (h.includes("page-access")) return "access";
+  if (h.includes("warranty-activations")) return "shield";
   if (h.startsWith("/queue") || h.startsWith("/q/")) {
     if (h.includes("/display")) return "tv";
     if (h.endsWith("/settings") || h.endsWith("/admin")) return "gear";
