@@ -56,6 +56,7 @@ export async function GET(request: Request) {
     { header: "Labor", key: "laborName", width: 30 },
     { header: "Main part", key: "part", width: 30 },
     { header: "Part no.", key: "partNo", width: 16 },
+    { header: "Reception date", key: "reception", width: 14 },
     { header: "Repair end", key: "repairEnd", width: 12 },
     { header: "First submit", key: "submit", width: 12 },
     { header: "Verification", key: "verification", width: 12 },
@@ -76,6 +77,7 @@ export async function GET(request: Request) {
       laborName: c.labor_name ?? "",
       part: c.part_name ?? c.main_part_name ?? "",
       partNo: c.part_no ?? "",
+      reception: day(c.creation_date),
       repairEnd: day(c.repair_end_date),
       submit: day(c.first_submit),
       verification: day(c.verification),
@@ -91,7 +93,7 @@ export async function GET(request: Request) {
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF16191D" } };
   ws.views = [{ state: "frozen", ySplit: 1 }];
-  ws.autoFilter = { from: "A1", to: "Q1" };
+  ws.autoFilter = { from: "A1", to: "R1" };
 
   const bytes = Buffer.from(await wb.xlsx.writeBuffer());
   const label = settlement ? `settlement ${settlement}` : from === to ? from : `${from} to ${to}`;
