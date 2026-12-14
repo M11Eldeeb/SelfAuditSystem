@@ -4,9 +4,11 @@ import { useRef, useState } from "react";
 import { PublicShell, Spinner } from "@/components/queue/public-shell";
 import { shrinkPhoto } from "@/components/courtesy/signature-pad";
 import { submitWarrantyActivation } from "@/app/actions/warranty-activation";
+import { ServiceSchedule } from "@/components/warranty-activation/service-schedule";
 import { WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, type Choice, type WaLang } from "@/lib/warranty-activation/options";
 
 type Branch = { code: string; name: string; name_ar: string | null };
+type ModelGroup = { family: string; models: { name: string; schedule: { item: string; interval: string }[] }[] };
 type Picked = { base64: string; mimeType: string; name: string; preview: string | null };
 
 const todayKsa = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
@@ -25,7 +27,7 @@ async function readFile(file: File): Promise<Picked | null> {
 }
 
 /** The customer's Warranty Activation form (replaces the Google Form), Arabic or English. */
-export function ActivationForm({ branches, presetBranch, initialLang }: { branches: Branch[]; presetBranch: string; initialLang: WaLang }) {
+export function ActivationForm({ branches, models, presetBranch, initialLang }: { branches: Branch[]; models: ModelGroup[]; presetBranch: string; initialLang: WaLang }) {
   const [lang, setLang] = useState<WaLang>(initialLang);
   const t = WA_T[lang];
   const ar = lang === "ar";
@@ -184,8 +186,28 @@ export function ActivationForm({ branches, presetBranch, initialLang }: { branch
                 {t.model}
                 {req}
               </label>
-              {select("wa-model", model, setModel, WA_MODELS)}
+              {models.length ? (
+                <select id="wa-model" className={input} value={model} onChange={(e) => setModel(e.target.value)}>
+                  <option value="">{t.choose}</option>
+                  {models.map((g) => (
+                    <optgroup key={g.family} label={g.family}>
+                      {g.models.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <option value="Other">{ar ? "أخرى" : "Other"}</option>
+                </select>
+              ) : (
+                select("wa-model", model, setModel, WA_MODELS)
+              )}
             </div>
+            {(() => {
+              const m = models.flatMap((g) => g.models).find((x) => x.name === model);
+              return m && m.schedule.length ? <ServiceSchedule model={m.name} items={m.schedule} lang={lang} /> : null;
+            })()}
             <div>
               <label className={label} htmlFor="wa-mileage">
                 {t.mileage}

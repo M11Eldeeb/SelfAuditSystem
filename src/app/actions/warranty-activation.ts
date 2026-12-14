@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/gmail";
 import { loadPeople, VALID_EMAIL } from "@/lib/mail/people";
 import { siteOrigin } from "@/lib/site-origin";
-import { activeBranches, uploadWaFile, waScope, waTable, type WaFile, type WaRow } from "@/lib/warranty-activation/server";
+import { activeBranches, uploadWaFile, waModels, waScope, waTable, type WaFile, type WaRow } from "@/lib/warranty-activation/server";
 import { WA_FILE_TYPES, WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, choiceLabel, type WaLang } from "@/lib/warranty-activation/options";
 
 type FileIn = { base64: string; mimeType: string; name: string } | null;
@@ -59,7 +59,8 @@ export async function submitWarrantyActivation(input: WaInput): Promise<{ ref?: 
   if (typeof input.fromJmm !== "boolean") return fail(t.errFromJmm);
   const branch = (await activeBranches()).find((b) => b.code === input.branchCode);
   if (!branch) return fail(t.errBranch);
-  if (!WA_MODELS.some((m) => m.value === input.model)) return fail(t.errModel);
+  const known = (await waModels()).flatMap((g) => g.models.map((m) => m.name));
+  if (!(known.includes(input.model) || WA_MODELS.some((m) => m.value === input.model))) return fail(t.errModel);
   if (!WA_MILEAGE.some((m) => m.value === input.mileage)) return fail(t.errMileage);
   if (!WA_REGIONS.some((m) => m.value === input.region)) return fail(t.errRegion);
   const showroom = input.fromJmm ? null : String(input.showroom ?? "").trim().slice(0, 120);

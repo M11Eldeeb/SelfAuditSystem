@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { docsFetch } from "@/lib/documents/drive-docs";
 import { ensureFolder } from "@/lib/tech-claims/drive";
 import type { CurrentUser } from "@/lib/auth";
+import { listMaintModels } from "@/lib/maintenance/server";
+import { groupByFamily } from "@/lib/maintenance/specs";
 
 // Warranty Activation (migration 0228): the customer's invoice and registration card go to the documents' Google
 // account: My Drive / Warranty Activation / <YYYY-MM> / <ref - VIN> / <file>.
@@ -46,6 +48,26 @@ export function waScope(user: CurrentUser): { all: boolean; branchId: string | n
 export async function activeBranches(): Promise<{ id: string; code: string; name: string; name_ar: string | null }[]> {
   const { data } = await createAdminClient().from("self_audit_branches").select("id, code, name, name_ar").eq("active", true).order("name");
   return (data ?? []) as { id: string; code: string; name: string; name_ar: string | null }[];
+}
+
+export type WaModel = { name: string; schedule: { item: string; interval: string }[] };
+
+/**
+ * The vehicles the customer picks from: the models of Maintenance Schedule and Oil Specification, grouped by family,
+ * each with its service schedule (no part numbers). Empty when that page has no models.
+ */
+export async function waModels(): Promise<{ family: string; models: WaModel[] }[]> {
+  const models = (await listMaintModels({ parts: false })) ?? [];
+  const seen = new Set<string>();
+  return groupByFamily(models)
+    .map(({ family, models }) => ({
+      family,
+      // A model in two families ("MG RX5 / MG HS 2.0T") is listed once, in the first.
+      models: models
+        .filter((m) => !seen.has(m.name) && seen.add(m.name))
+        .map((m) => ({ name: m.name, schedule: m.items.filter((i) => i.section === "Service schedule" && i.item).map((i) => ({ item: i.item, interval: i.interval })) })),
+    }))
+    .filter((g) => g.models.length);
 }
 
 export async function uploadWaFile(ref: string, vin: string, name: string, mimeType: string, bytes: Buffer): Promise<string> {
