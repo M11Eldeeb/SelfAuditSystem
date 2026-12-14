@@ -6,6 +6,7 @@ import { shrinkPhoto } from "@/components/courtesy/signature-pad";
 import { readRegistration } from "@/components/courtesy/registration-ocr";
 import { submitWarrantyActivation } from "@/app/actions/warranty-activation";
 import { ServiceSchedule } from "@/components/warranty-activation/service-schedule";
+import { BranchLocator } from "@/components/warranty-activation/branch-locator";
 import { WA_MAX_FILE, WA_MILEAGE, WA_MODELS, WA_PHONE_RE, WA_REGIONS, WA_T, WA_VIN_RE, type Choice, type WaLang } from "@/lib/warranty-activation/options";
 
 type Branch = { code: string; name: string; name_ar: string | null };
@@ -47,6 +48,7 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
   const [hasComment, setHasComment] = useState<boolean | null>(null);
   const [comment, setComment] = useState("");
   const [reading, setReading] = useState<"idle" | "busy" | "done" | "fail">("idle");
+  const [showCenters, setShowCenters] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -143,6 +145,9 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
           <button type="button" onClick={reset} className="mt-2 rounded-xl bg-black/5 px-4 py-2 text-sm font-semibold text-neutral-800 hover:bg-black/10">
             {t.another}
           </button>
+          <div className="pt-4 text-start">
+            <BranchLocator lang={lang} codes={branches.map((b) => b.code)} selected={branch} />
+          </div>
         </div>
       ) : (
         <div className="space-y-4 p-4 pb-36">
@@ -276,6 +281,23 @@ export function ActivationForm({ branches, models, presetBranch, initialLang }: 
                   </option>
                 ))}
               </select>
+              <button type="button" onClick={() => setShowCenters(!showCenters)} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-100 px-3 py-2.5 text-sm font-semibold text-neutral-800 hover:bg-neutral-200">
+                📍 {showCenters ? (ar ? "إخفاء مراكز الخدمة" : "Hide the service centers") : ar ? "اعرض مراكز الخدمة والأقرب إليك" : "See the service centers - nearest to you"}
+              </button>
+              {showCenters && (
+                <div className="mt-3 rounded-2xl bg-neutral-50 p-3 ring-1 ring-neutral-200">
+                  <BranchLocator
+                    lang={lang}
+                    codes={branches.map((b) => b.code)}
+                    selected={branch}
+                    onChoose={(c) => {
+                      setBranch(c);
+                      setShowCenters(false);
+                      document.getElementById("wa-branch")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                  />
+                </div>
+              )}
             </div>
             <div>
               <p id="wa-jmm" className={label}>
