@@ -35,7 +35,7 @@ export const PAGES: PageDef[] = [
   { key: "rejected-claims", label: "Rejected Claims", group: "Warranty", patterns: ["*/rejected-claims"] },
   // Warranty officers only until they open it to a role or a person.
   { key: MANUAL_PAGE, label: "Warranty Manual", group: "Warranty", patterns: ["*/manual"], defaultLevel: "hidden" },
-  { key: "warranty-activations", label: "Warranty Activations", group: "Warranty", patterns: ["*/warranty-activations"] },
+  { key: "warranty-activations", label: "Warranty Information Update", group: "Warranty", patterns: ["*/warranty-activations"] },
   { key: "technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Technical", patterns: ["*/technical-inquiries", "*/verification-codes"] },
   { key: "documents", label: "Warranty and Technical Documents", group: "Technical", patterns: ["*/documents"] },
   { key: "complaints", label: "Complaints", group: "Service", patterns: ["*/complaints"] },

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { activeBranches, waModels } from "@/lib/warranty-activation/server";
 import { ActivationForm } from "@/components/warranty-activation/activation-form";
 
-export const metadata: Metadata = { title: "MG Warranty Activation | تفعيل الضمان", robots: { index: false } };
+export const metadata: Metadata = { title: "MG Warranty Information Update | تحديث بيانات الضمان", robots: { index: false } };
 
 /** The customer's Warranty Activation form (no sign-in). `?b=<branch code>` picks the service center, `?lang=en` English. */
 export default async function ActivatePage({ searchParams }: { searchParams: Promise<{ b?: string; lang?: string }> }) {

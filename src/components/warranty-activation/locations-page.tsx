@@ -20,7 +20,7 @@ export function LocationsPage({ initialLang }: { initialLang: WaLang }) {
         </a>
         <a href={`/activate${ar ? "" : "?lang=en"}`} className="block rounded-2xl bg-gradient-to-br from-[#c4121a] to-[#8f0d13] p-4 text-white shadow-sm">
           <p className="text-sm font-bold">{ar ? "اشتريت مركبة MG جديدة؟" : "Bought a new MG?"}</p>
-          <p className="text-xs text-white/85">{ar ? "فعّل ضمان مركبتك الآن ←" : "Activate your warranty now →"}</p>
+          <p className="text-xs text-white/85">{ar ? "حدّث بيانات ضمان مركبتك الآن ←" : "Update your warranty information now →"}</p>
         </a>
       </div>
     </PublicShell>

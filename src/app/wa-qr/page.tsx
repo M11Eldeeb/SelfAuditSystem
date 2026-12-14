@@ -6,7 +6,7 @@ import { siteOrigin } from "@/lib/site-origin";
 import { activeBranches, waScope } from "@/lib/warranty-activation/server";
 import { PrintBar } from "./print-bar";
 
-export const metadata: Metadata = { title: "Warranty Activation - QR stickers" };
+export const metadata: Metadata = { title: "Warranty Information Update - QR stickers" };
 
 const SIZES = [5, 6, 7, 8];
 
@@ -56,10 +56,10 @@ export default async function WaQrPage({ searchParams }: { searchParams: Promise
             </div>
             <div className="bg-[#c4121a] px-[1mm] py-[0.8mm] text-white" style={{ height: `${size * 0.22}cm` }}>
               <p className="font-bold whitespace-nowrap" style={{ fontSize: `${size * 1.45}pt` }}>
-                <span dir="rtl">تفعيل الضمان</span> | Warranty Activation
+                <span dir="rtl">تحديث بيانات الضمان</span> | Warranty Information Update
               </p>
               <p className="whitespace-nowrap text-white/90" style={{ fontSize: `${size * 1.05}pt` }}>
-                <span dir="rtl">امسح الرمز لتفعيل ضمان مركبتك</span> · Scan to activate
+                <span dir="rtl">امسح الرمز لتحديث بيانات ضمان مركبتك</span> · Scan to update
               </p>
             </div>
           </div>

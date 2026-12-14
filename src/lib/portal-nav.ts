@@ -48,7 +48,7 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/admin/technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Warranty" },
   { href: "/admin/documents", label: "Warranty and Technical Documents", group: "Warranty" },
   { href: "/admin/manual", label: "Warranty Manual", group: "Warranty" },
-  { href: "/admin/warranty-activations", label: "Warranty Activations", group: "Warranty" },
+  { href: "/admin/warranty-activations", label: "Warranty Information Update", group: "Warranty" },
   { href: "/admin/complaints", label: "Complaints" },
   { href: "/admin/vor-parts", label: "VOR Part Query" },
   { href: "/admin/open-wips", label: "Open WIPs" },
@@ -187,7 +187,7 @@ const BRANCH_ADMIN_LINKS: NavLink[] = [
   { href: "/audit/technical-inquiries", label: "Technical Inquiries & Verification Codes", group: "Warranty" },
   { href: "/audit/documents", label: "Warranty and Technical Documents", group: "Warranty" },
   { href: "/audit/manual", label: "Warranty Manual", group: "Warranty" },
-  { href: "/audit/warranty-activations", label: "Warranty Activations", group: "Warranty" },
+  { href: "/audit/warranty-activations", label: "Warranty Information Update", group: "Warranty" },
   { href: "/audit/complaints", label: "Complaints" },
   { href: "/audit/vor-parts", label: "VOR Part Query" },
   { href: "/audit/open-wips", label: "Open WIPs" },
@@ -208,7 +208,7 @@ const SERVICE_MANAGER_LINKS: NavLink[] = [
   { href: "/audit/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/audit/courtesy-cars", label: "Courtesy Cars" },
   { href: "/audit/manual", label: "Warranty Manual" },
-  { href: "/audit/warranty-activations", label: "Warranty Activations" },
+  { href: "/audit/warranty-activations", label: "Warranty Information Update" },
   { href: "/audit/feedback", label: "Feedback", bottom: true },
 ];
 

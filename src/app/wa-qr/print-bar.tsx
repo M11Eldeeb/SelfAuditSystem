@@ -17,7 +17,7 @@ export function PrintBar({ branches, branch, all, size, sizes, count, perPage, u
   return (
     <div className="sticky top-0 z-10 mb-4 border-b border-black/5 bg-white/90 px-4 py-3 backdrop-blur print:hidden">
       <div className="mx-auto flex max-w-[190mm] flex-wrap items-center gap-3">
-        <h1 className="text-base font-bold text-[#1d1d1f]">Warranty Activation QR stickers</h1>
+        <h1 className="text-base font-bold text-[#1d1d1f]">Warranty Information Update QR stickers</h1>
         <label className="flex items-center gap-1.5 text-sm text-[#3a3a3c]">
           Branch
           <select className={field} value={branch} onChange={(e) => go({ b: e.target.value })}>

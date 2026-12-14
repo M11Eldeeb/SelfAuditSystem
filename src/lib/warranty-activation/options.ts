@@ -50,8 +50,8 @@ export const WA_STATUS: { value: "new" | "activated" | "rejected"; label: string
 
 export const WA_T = {
   ar: {
-    title: "تفعيل الضمان",
-    intro: "يرجى تعبئة البيانات التالية لتفعيل ضمان مركبتك MG. الحقول المعلّمة بـ * مطلوبة.",
+    title: "تحديث بيانات الضمان",
+    intro: "يرجى تعبئة البيانات التالية لتحديث بيانات ضمان مركبتك MG. الحقول المعلّمة بـ * مطلوبة.",
     sCustomer: "بيانات العميل",
     sVehicle: "بيانات المركبة",
     sPurchase: "الشراء",
@@ -85,7 +85,7 @@ export const WA_T = {
     submit: "إرسال",
     sending: "جارٍ الإرسال…",
     doneTitle: "تم استلام طلبك",
-    doneText: "سيقوم فريق الضمان في مركز الخدمة بتفعيل ضمان مركبتك والتواصل معك عند الحاجة.",
+    doneText: "سيقوم فريق الضمان في مركز الخدمة بتحديث بيانات ضمان مركبتك والتواصل معك عند الحاجة.",
     ref: "رقم الطلب",
     another: "طلب جديد",
     errName: "اكتب اسمك الكامل.",
@@ -106,8 +106,8 @@ export const WA_T = {
     errSend: "تعذر الإرسال - حاول مرة أخرى.",
   },
   en: {
-    title: "Warranty Activation",
-    intro: "Please fill in the details below to activate your MG vehicle's warranty. Fields marked * are required.",
+    title: "Warranty Information Update",
+    intro: "Please fill in the details below to update your MG vehicle's warranty information. Fields marked * are required.",
     sCustomer: "Customer details",
     sVehicle: "Vehicle details",
     sPurchase: "Purchase",
@@ -141,7 +141,7 @@ export const WA_T = {
     submit: "Submit",
     sending: "Sending…",
     doneTitle: "Request received",
-    doneText: "The service center's warranty team will activate your vehicle's warranty and contact you if needed.",
+    doneText: "The service center's warranty team will update your vehicle's warranty information and contact you if needed.",
     ref: "Reference",
     another: "New request",
     errName: "Write your full name.",

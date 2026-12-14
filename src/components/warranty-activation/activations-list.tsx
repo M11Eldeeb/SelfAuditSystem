@@ -71,8 +71,8 @@ export function ActivationsList({ rows, all, branches, origin, readOnly, weekly 
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f]">Warranty Activations</h1>
-          <p className="mt-1 text-sm text-[#6e6e73]">Requests from the customers&apos; Warranty Activation form. Activate the warranty, then mark the request as activated.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f]">Warranty Information Updates</h1>
+          <p className="mt-1 text-sm text-[#6e6e73]">Requests from the customers&apos; Warranty Information Update form. Update the warranty, then mark the request as activated.</p>
         </div>
         <a href={link()} target="_blank" rel="noreferrer" className="rounded-xl bg-[#c4121a] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#a50f16]">
           Open the customer form ↗
