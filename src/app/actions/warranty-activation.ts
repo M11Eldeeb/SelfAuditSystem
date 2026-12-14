@@ -172,7 +172,7 @@ export async function listWarrantyActivations(): Promise<{ rows: WaListRow[]; al
   const { data: allBranches } = await createAdminClient().from("self_audit_branches").select("id, name");
   const branchName = new Map((allBranches ?? []).map((b) => [b.id, b.name]));
   return {
-    rows: rows.map((r) => ({ ...r, branch_name: branchName.get(r.branch_id) ?? "", handled_by_name: r.handled_by ? (userName.get(r.handled_by) ?? null) : null })),
+    rows: rows.map((r) => ({ ...r, branch_name: (r.branch_id && branchName.get(r.branch_id)) || "Branch not set", handled_by_name: r.handled_by ? (userName.get(r.handled_by) ?? null) : null })),
     all: scope.all,
     branches: (scope.all ? branches : branches.filter((b) => b.id === scope.branchId)).map((b) => ({ code: b.code, name: b.name })),
   };

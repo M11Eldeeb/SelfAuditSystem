@@ -208,6 +208,7 @@ const SERVICE_MANAGER_LINKS: NavLink[] = [
   { href: "/audit/maintenance-schedule", label: "Maintenance Schedule and Oil Specification" },
   { href: "/audit/courtesy-cars", label: "Courtesy Cars" },
   { href: "/audit/manual", label: "Warranty Manual" },
+  { href: "/audit/warranty-activations", label: "Warranty Activations" },
   { href: "/audit/feedback", label: "Feedback", bottom: true },
 ];
 

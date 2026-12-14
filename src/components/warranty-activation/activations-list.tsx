@@ -5,11 +5,36 @@ import { useRouter } from "next/navigation";
 import { setWarrantyActivationStatus, type WaListRow } from "@/app/actions/warranty-activation";
 import { WA_MILEAGE, WA_REGIONS, WA_STATUS, choiceLabel } from "@/lib/warranty-activation/options";
 
+/** The week a request came in: Sunday to Saturday, Saudi time. */
+function weekOf(iso: string): { key: string; label: string } {
+  const d = new Date(new Date(iso).getTime() + 3 * 3600_000);
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay()));
+  const end = new Date(start.getTime() + 6 * 86_400_000);
+  const f = (x: Date) => x.toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" });
+  return { key: start.toISOString().slice(0, 10), label: `${f(start)} - ${f(end)}` };
+}
+
+/** One week's requests as a CSV file (opens in Excel). */
+function downloadWeek(rows: WaListRow[], key: string) {
+  const head = ["Reference", "Received", "Source", "Status", "Branch", "Customer", "Mobile", "VIN", "Vehicle", "Mileage", "Purchase date", "Bought from Jiad", "Showroom", "Region", "Comments", "Note"];
+  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = rows.map((r) =>
+    [r.ref, fmt(r.created_at), r.source === "google_form" ? "Old Google Form" : "Portal", r.status, r.branch_name, r.customer_name, r.phone, r.vin, r.model, choiceLabel(WA_MILEAGE, r.mileage), r.purchase_date, r.from_jmm == null ? "" : r.from_jmm ? "Yes" : "No", r.showroom, choiceLabel(WA_REGIONS, r.region), r.comment, r.staff_note].map(q).join(","),
+  );
+  const blob = new Blob(["\uFEFF" + [head.map(q).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `Warranty activations - week of ${key}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** The staff list of Warranty Activation requests: filter, open one, mark it activated / rejected. */
-export function ActivationsList({ rows, all, branches, origin, readOnly }: { rows: WaListRow[]; all: boolean; branches: { code: string; name: string }[]; origin: string; readOnly: boolean }) {
-  const [status, setStatus] = useState<"" | "new" | "activated" | "rejected">("new");
+export function ActivationsList({ rows, all, branches, origin, readOnly, weekly = false, sheetError }: { rows: WaListRow[]; all: boolean; branches: { code: string; name: string }[]; origin: string; readOnly: boolean; weekly?: boolean; sheetError?: string }) {
+  const [status, setStatus] = useState<"" | "new" | "activated" | "rejected">(weekly ? "" : "new");
+  const [view, setView] = useState<"list" | "weeks">(weekly ? "weeks" : "list");
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -24,6 +49,16 @@ export function ActivationsList({ rows, all, branches, origin, readOnly }: { row
     const s = q.trim().toLowerCase();
     return rows.filter((r) => (!status || r.status === status) && (!branch || r.branch_name === branch) && (!s || [r.ref, r.vin, r.customer_name, r.phone].some((v) => v.toLowerCase().includes(s))));
   }, [rows, status, branch, q]);
+
+  const weeks = useMemo(() => {
+    const m = new Map<string, { label: string; rows: WaListRow[] }>();
+    for (const r of shown) {
+      const w = weekOf(r.created_at);
+      if (!m.has(w.key)) m.set(w.key, { label: w.label, rows: [] });
+      m.get(w.key)!.rows.push(r);
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [shown]);
 
   const link = (code?: string) => `${origin}/activate${code ? `?b=${code}` : ""}`;
   async function copy(text: string, key: string) {
@@ -44,14 +79,25 @@ export function ActivationsList({ rows, all, branches, origin, readOnly }: { row
         </a>
       </header>
 
+      {sheetError && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+          The old Google Form&apos;s answers could not be copied: {sheetError}
+        </p>
+      )}
+
       <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
         <p className="text-sm font-semibold text-[#1d1d1f]">Customer links (share or print as a QR code)</p>
-        <p className="mt-0.5 text-xs text-[#6e6e73]">A branch&apos;s link opens the form with that service center already chosen.</p>
+        <p className="mt-0.5 text-xs text-[#6e6e73]">A branch&apos;s link opens the form with that service center already chosen. 🖨 prints QR stickers for the windshield.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {[{ code: "", name: "General" }, ...branches].map((b) => (
-            <button key={b.code || "all"} type="button" onClick={() => copy(link(b.code || undefined), b.code || "all")} className="rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-medium text-[#3a3a3c] hover:bg-neutral-200" title={link(b.code || undefined)}>
-              {copied === (b.code || "all") ? "✓ Copied" : `🔗 ${b.name}`}
-            </button>
+            <span key={b.code || "all"} className="inline-flex overflow-hidden rounded-full bg-neutral-100 text-xs font-medium text-[#3a3a3c]">
+              <button type="button" onClick={() => copy(link(b.code || undefined), b.code || "all")} className="px-3 py-1.5 hover:bg-neutral-200" title={link(b.code || undefined)}>
+                {copied === (b.code || "all") ? "✓ Copied" : `🔗 ${b.name}`}
+              </button>
+              <a href={`/wa-qr${b.code ? `?b=${b.code}` : ""}`} target="_blank" rel="noreferrer" className="border-s border-black/10 px-2.5 py-1.5 hover:bg-neutral-200" title="Print QR stickers">
+                🖨
+              </a>
+            </span>
           ))}
         </div>
       </section>
@@ -71,10 +117,47 @@ export function ActivationsList({ rows, all, branches, origin, readOnly }: { row
             ))}
           </select>
         )}
+        <span className="inline-flex overflow-hidden rounded-full ring-1 ring-black/10">
+          {([["list", "List"], ["weeks", "Weekly batches"]] as const).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => setView(v)} className={`px-3 py-1.5 text-sm font-semibold ${view === v ? "bg-[#c4121a] text-white" : "bg-white text-[#3a3a3c] hover:bg-neutral-50"}`}>
+              {l}
+            </button>
+          ))}
+        </span>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search VIN, name, mobile, reference" className="ms-auto w-full rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-sm sm:w-72" />
       </div>
 
-      <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+      {view === "weeks" &&
+        (weeks.length === 0 ? (
+          <p className="rounded-2xl bg-white p-8 text-center text-sm text-[#6e6e73] shadow-sm ring-1 ring-black/5">No requests.</p>
+        ) : (
+          weeks.map(([key, w]) => {
+            const n = (s: string) => w.rows.filter((r) => r.status === s).length;
+            return (
+              <section key={key} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+                <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-black/5 bg-neutral-50 px-4 py-3">
+                  <h2 className="text-[15px] font-bold text-[#1d1d1f]">Week {w.label}</h2>
+                  <span className="text-sm text-[#3a3a3c]">
+                    <b>{w.rows.length}</b> request{w.rows.length === 1 ? "" : "s"}
+                  </span>
+                  <span className="text-xs text-[#6e6e73]">
+                    {n("new")} new · {n("activated")} activated · {n("rejected")} rejected
+                  </span>
+                  <button type="button" onClick={() => downloadWeek(w.rows, key)} className="ms-auto rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
+                    ⬇ Excel (CSV)
+                  </button>
+                </header>
+                <ul className="divide-y divide-black/5">
+                  {w.rows.map((r) => (
+                    <Row key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} showBranch={all} readOnly={readOnly} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })
+        ))}
+
+      <div className={`overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 ${view === "weeks" ? "hidden" : ""}`}>
         {shown.length === 0 ? (
           <p className="p-8 text-center text-sm text-[#6e6e73]">No requests.</p>
         ) : (
@@ -115,7 +198,8 @@ function Row({ r, open, onToggle, showBranch, readOnly }: { r: WaListRow; open: 
         <span className="font-mono text-sm font-semibold text-[#1d1d1f]">{r.vin}</span>
         <span dir="auto" className="text-sm text-[#3a3a3c]">{r.customer_name}</span>
         {showBranch && <span className="text-xs text-[#6e6e73]">{r.branch_name}</span>}
-        {!r.from_jmm && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">Other showroom</span>}
+        {r.source === "google_form" && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-900">Old form</span>}
+        {r.from_jmm === false && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">Other showroom</span>}
         {r.has_comment && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-900">Has comments</span>}
         <span className="ms-auto text-xs text-[#6e6e73]">{fmt(r.created_at)}</span>
       </button>
@@ -127,16 +211,25 @@ function Row({ r, open, onToggle, showBranch, readOnly }: { r: WaListRow; open: 
             {item("Vehicle", r.model)}
             {item("Mileage", choiceLabel(WA_MILEAGE, r.mileage))}
             {item("Purchase date", r.purchase_date)}
-            {item("Bought from Jiad Modern Motors", r.from_jmm ? "Yes" : "No")}
-            {!r.from_jmm && item("Showroom", <span dir="auto">{r.showroom}</span>)}
+            {item("Bought from Jiad Modern Motors", r.from_jmm == null ? "-" : r.from_jmm ? "Yes" : "No")}
+            {(r.from_jmm === false || r.showroom) && item("Showroom", <span dir="auto">{r.showroom}</span>)}
             {item("Region", choiceLabel(WA_REGIONS, r.region))}
             {item("Service center", r.branch_name)}
-            {item("Form language", r.lang === "ar" ? "Arabic" : "English")}
+            {item("Form", r.source === "google_form" ? "Old Google Form" : r.lang === "ar" ? "Portal (Arabic)" : "Portal (English)")}
           </dl>
           {r.has_comment && (
             <div className="rounded-xl bg-orange-50 p-3 ring-1 ring-orange-200">
               <p className="text-xs font-semibold text-orange-900">Customer&apos;s comments on the vehicle at purchase</p>
               <p dir="auto" className="mt-1 text-sm whitespace-pre-wrap text-orange-950">{r.comment}</p>
+            </div>
+          )}
+          {(r.file_links ?? []).length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {(r.file_links ?? []).map((f) => (
+                <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="rounded-xl bg-white px-3 py-2 text-sm font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-50">
+                  📄 {f.kind === "invoice" ? "Purchase invoice" : "Registration card"} (Google Drive)
+                </a>
+              ))}
             </div>
           )}
           {r.files.length > 0 && (

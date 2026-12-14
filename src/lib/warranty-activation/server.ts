@@ -19,16 +19,19 @@ export type WaRow = {
   customer_name: string;
   phone: string;
   vin: string;
-  purchase_date: string;
-  from_jmm: boolean;
+  purchase_date: string | null;
+  from_jmm: boolean | null;
   showroom: string | null;
   model: string | null;
   mileage: string | null;
   region: string | null;
   has_comment: boolean;
   comment: string | null;
-  branch_id: string;
+  branch_id: string | null;
   files: WaFile[];
+  /** 'google_form': copied from the old Google Form's sheet (migration 0229). */
+  source?: "portal" | "google_form";
+  file_links?: { kind: string; url: string }[];
   status: "new" | "activated" | "rejected";
   staff_note: string | null;
   handled_by: string | null;
