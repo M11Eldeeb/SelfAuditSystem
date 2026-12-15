@@ -105,9 +105,9 @@ export default async function AuditsPage() {
             <h2 className="text-lg font-semibold text-neutral-900">Standings</h2>
             <p className="text-sm text-neutral-600">
               Every branch&apos;s average across all finalized self-audit cycles and internal audits,
-              including historical results, best to worst. Difference shown is vs. the top performer.
+              including historical results, best to worst. Difference shown is vs. the top performer. Click a branch for its analytics and score trend.
             </p>
-            <StandingsList entries={overallStandings} />
+            <StandingsList entries={overallStandings} hrefFor={(id) => `/admin/audits/${id}`} />
           </div>
         </section>
       ) : (

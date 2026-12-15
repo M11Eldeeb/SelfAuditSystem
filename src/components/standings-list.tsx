@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { StandingsEntry } from "@/lib/standings";
 import { scoreBarClasses } from "@/lib/score-color";
 
@@ -10,9 +11,12 @@ const RANK_BADGE = [
 export function StandingsList({
   entries,
   hideScores = false,
+  hrefFor,
 }: {
   entries: StandingsEntry[];
   hideScores?: boolean;
+  /** Makes each branch a link (to the branch's analytics page). */
+  hrefFor?: (branchId: string) => string;
 }) {
   if (entries.length === 0) return null;
   const topScore = entries[0].avg;
@@ -21,8 +25,9 @@ export function StandingsList({
     <div className="space-y-2 rounded-xl border border-neutral-200/70 bg-white shadow-sm p-4">
       {entries.map((e, i) => {
         const diff = Math.round((e.avg - topScore) * 10) / 10;
-        return (
-          <div key={e.branchId} className="flex items-center gap-3">
+        const href = hrefFor?.(e.branchId);
+        const row = (
+          <div className={`flex items-center gap-3 ${href ? "rounded-lg px-2 py-1 -mx-2 transition-colors hover:bg-neutral-50" : ""}`}>
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                 i < 3 ? RANK_BADGE[i] : "bg-neutral-100 text-neutral-500"
@@ -45,7 +50,19 @@ export function StandingsList({
                 </span>
               </>
             )}
+            {href && (
+              <span className="shrink-0 text-neutral-300" aria-hidden="true">
+                &rsaquo;
+              </span>
+            )}
           </div>
+        );
+        return href ? (
+          <Link key={e.branchId} href={href} title={`${e.name}: analytics and trend`} className="block">
+            {row}
+          </Link>
+        ) : (
+          <div key={e.branchId}>{row}</div>
         );
       })}
     </div>
