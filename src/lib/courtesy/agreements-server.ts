@@ -41,6 +41,8 @@ export type Agreement = {
   damages: DamageMark[];
   wip_no: string | null;
   expires_at: string | null;
+  /** The advisor's extensions of the agreement, oldest first (migration 0230). */
+  extensions?: { from: string | null; to: string; reason: string; by_id: string; by_name: string; at: string }[];
   notes: string | null;
   advisor_signature: string | null;
   photos: string[];

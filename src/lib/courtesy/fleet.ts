@@ -92,6 +92,7 @@ export const EVENT_LABEL: Record<string, string> = {
   service: "Service recorded",
   km: "Mileage updated",
   loan_out: "Handed to a customer",
+  extended: "Agreement extended",
   loan_in: "Returned by the customer",
   transfer_requested: "Transfer requested",
   transfer_sent: "Sent to the other branch",

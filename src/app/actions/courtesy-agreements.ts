@@ -243,6 +243,35 @@ export async function handOverCourtesyCar(id: string, input: HandoverInput): Pro
   }
 }
 
+/**
+ * The advisor extends an open agreement: a new expiry (later than the current one) and the reason. Kept on the
+ * agreement (extensions) and in the car's history.
+ */
+export async function extendCourtesyAgreement(id: string, newExpiry: string, reason: string): Promise<{ error?: string }> {
+  const r = await editable(id);
+  if ("error" in r) return { error: r.error };
+  if (r.a.status !== "open") return { error: "Only a car that is out can be extended." };
+  const to = new Date(newExpiry);
+  if (Number.isNaN(to.getTime())) return { error: "Choose the new expiry." };
+  const from = r.a.expires_at ? new Date(r.a.expires_at) : null;
+  if (to.getTime() < Date.now() - 60_000 || (from && to.getTime() <= from.getTime())) return { error: "The new expiry must be later than the current one (and in the future)." };
+  const why = String(reason ?? "").trim().slice(0, 500);
+  if (why.length < 3) return { error: "Write the reason for the extension." };
+  const now = new Date().toISOString();
+  const entry = { from: r.a.expires_at, to: to.toISOString(), reason: why, by_id: r.user.id, by_name: r.user.full_name ?? r.user.email, at: now };
+  const { data, error } = await agreementsTable()
+    .update({ expires_at: to.toISOString(), extensions: [...(r.a.extensions ?? []), entry], updated_at: now })
+    .eq("id", id)
+    .eq("status", "open")
+    .select("id");
+  if (error) return { error: error.message.includes("extensions") ? "Extensions are not switched on yet (migration 0230)." : error.message };
+  if (!data?.length) return { error: "The car was returned just now - reload the page." };
+  const day = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-");
+  if (r.a.vehicle_id) await addEvent({ vehicle_id: r.a.vehicle_id, kind: "extended", agreement_id: id, body: `${r.a.ref} - ${r.a.customer_name}: ${day(entry.from)} -> ${day(entry.to)}. ${why}`, by: r.user }).catch(() => {});
+  revalidateAll();
+  return {};
+}
+
 /** The car came back: mileage and fuel in; the agreement closes. */
 export async function returnCourtesyCar(id: string, input: { mileageIn: number; fuelIn: number; note: string; damages?: DamageMark[]; photos?: string[] }): Promise<{ error?: string }> {
   const r = await editable(id);

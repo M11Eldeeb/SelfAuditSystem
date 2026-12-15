@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { cancelCourtesyAgreement, returnCourtesyCar, uploadCourtesyPhoto } from "@/app/actions/courtesy-agreements";
+import { cancelCourtesyAgreement, extendCourtesyAgreement, returnCourtesyCar, uploadCourtesyPhoto } from "@/app/actions/courtesy-agreements";
 import { FuelPicker } from "@/components/courtesy/handover-form";
 import { DamageDiagram } from "@/components/courtesy/damage-diagram";
 import { shrinkPhoto } from "@/components/courtesy/signature-pad";
@@ -121,6 +121,63 @@ export function ReturnForm({ id, mileageOut, outMarks }: { id: string; mileageOu
         {busy ? "Saving…" : "Car received - close the agreement"}
       </button>
     </section>
+  );
+}
+
+/** Extend an open agreement: the new expiry and the reason (kept in the agreement's and the car's history). */
+export function ExtendForm({ id, expiresAt }: { id: string; expiresAt: string | null }) {
+  const router = useRouter();
+  const ksa = (ms: number) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 16);
+  const [base] = useState(() => Math.max(Date.now(), expiresAt ? new Date(expiresAt).getTime() : 0));
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState(() => ksa(base + 3 * 86_400_000));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600">
+        ⏱ Extend the agreement
+      </button>
+    );
+  return (
+    <div className="w-full space-y-3 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+      <p className="font-bold text-amber-950">Extend the agreement</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm text-amber-950">
+          <span className="mb-1 block font-semibold">New expiry (Saudi time)</span>
+          <input type="datetime-local" value={to} min={ksa(base)} onChange={(e) => setTo(e.target.value)} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2" />
+        </label>
+        <label className="text-sm text-amber-950">
+          <span className="mb-1 block font-semibold">Reason</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. waiting for parts" className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2" />
+        </label>
+      </div>
+      {err && <p className="text-sm text-red-700">{err}</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setErr(null);
+            setBusy(true);
+            // The box is Saudi time: send it as such.
+            const r = await extendCourtesyAgreement(id, `${to}:00+03:00`, reason);
+            setBusy(false);
+            if (r.error) return setErr(r.error);
+            setOpen(false);
+            setReason("");
+            router.refresh();
+          }}
+          className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save the extension"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100">
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 

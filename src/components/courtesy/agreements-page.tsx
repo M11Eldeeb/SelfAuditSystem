@@ -8,7 +8,7 @@ import { STATUS_LABEL, fuelLabel, nowMs, type AgreementStatus } from "@/lib/cour
 import { SearchBox } from "@/components/courtesy/search-box";
 import { SheetSearch } from "@/components/courtesy/sheet-search";
 import { TermsTab } from "@/components/courtesy/terms-tab";
-import { CustomerLink, CancelButton, ReturnForm } from "@/components/courtesy/agreement-actions";
+import { CustomerLink, CancelButton, ExtendForm, ReturnForm } from "@/components/courtesy/agreement-actions";
 import { HandoverForm } from "@/components/courtesy/handover-form";
 import { DamageDiagram } from "@/components/courtesy/damage-diagram";
 import { CourtesyDashboard, VehiclesTab } from "@/components/courtesy/fleet-pages";
@@ -366,7 +366,7 @@ export async function CourtesyAgreementPage({ id, base }: { id: string; base: st
             {row("Handed over", `${fmt(a.handed_over_at)} by ${a.handed_over_by_name ?? "—"}`)}
             {row("Mileage out", a.mileage_out != null ? `${a.mileage_out.toLocaleString("en-US")} km` : null)}
             {row("Fuel out", fuelLabel(a.fuel_out))}
-            {row("Agreement expiry", fmt(a.expires_at))}
+            {row("Agreement expiry", `${fmt(a.expires_at)}${(a.extensions ?? []).length ? ` (extended ${(a.extensions ?? []).length}×)` : ""}`)}
             {a.status === "closed" && row("Returned", `${fmt(a.returned_at)} by ${a.returned_by_name ?? "—"}`)}
             {a.status === "closed" && row("Mileage in", a.mileage_in != null ? `${a.mileage_in.toLocaleString("en-US")} km (${((a.mileage_in ?? 0) - (a.mileage_out ?? 0)).toLocaleString("en-US")} km driven)` : null)}
             {a.status === "closed" && row("Fuel in", fuelLabel(a.fuel_in))}
@@ -420,6 +420,29 @@ export async function CourtesyAgreementPage({ id, base }: { id: string; base: st
         </section>
       )}
 
+      {((a.extensions ?? []).length > 0 || (a.status === "open" && s.canEdit)) && (
+        <section className="space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
+          <h2 className="font-bold text-neutral-900">Extensions</h2>
+          {(a.extensions ?? []).length > 0 ? (
+            <ol className="space-y-2">
+              {(a.extensions ?? []).map((x, i) => (
+                <li key={x.at} className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-200">
+                  <b>
+                    {i + 1}. {fmt(x.from)} → {fmt(x.to)}
+                  </b>
+                  <span className="block text-amber-900">{x.reason}</span>
+                  <span className="block text-xs text-amber-800/80">
+                    by {x.by_name}, {fmt(x.at)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-neutral-500">Not extended.</p>
+          )}
+          {a.status === "open" && s.canEdit && <ExtendForm id={a.id} expiresAt={a.expires_at} />}
+        </section>
+      )}
       {a.status === "open" && s.canEdit && <ReturnForm id={a.id} mileageOut={a.mileage_out} outMarks={a.damages ?? []} />}
     </div>
   );
