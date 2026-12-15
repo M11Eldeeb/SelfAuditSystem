@@ -2,8 +2,94 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addVehicleNote, moveTransfer, recordVehicleService, requestVehicleTransfer, saveVehicleRegistration, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
+import { addCourtesyVehicle, addVehicleNote, moveTransfer, recordVehicleService, requestVehicleTransfer, saveVehicleRegistration, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
 import { CONDITIONS, type Condition } from "@/lib/courtesy/fleet";
+
+/** Warranty officer: "+ Add a car" to the fleet. */
+export function AddVehicleButton({ branches }: { branches: { id: string; name: string }[] }) {
+  const router = useRouter();
+  const blank = { plate: "", branchId: "", model: "", vin: "", km: "", lastServiceKm: "" };
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const set = (p: Partial<typeof blank>) => setF((x) => ({ ...x, ...p }));
+  const input = "h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900";
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="rounded-xl bg-neutral-900 px-3 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-neutral-800">
+        + Add a car
+      </button>
+    );
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Add a courtesy car">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr(null);
+          setBusy(true);
+          const r = await addCourtesyVehicle(f);
+          setBusy(false);
+          if (r.error) return setErr(r.error);
+          setF(blank);
+          setOpen(false);
+          router.refresh();
+        }}
+        className="max-h-[92dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl"
+      >
+        <h2 className="text-lg font-bold text-neutral-900">Add a courtesy car</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">Plate</span>
+            <input required autoFocus value={f.plate} onChange={(e) => set({ plate: e.target.value })} placeholder="e.g. ABC 1234" className={input} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">Branch</span>
+            <select required value={f.branchId} onChange={(e) => set({ branchId: e.target.value })} className={input}>
+              <option value="">Choose…</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">Model</span>
+            <input value={f.model} onChange={(e) => set({ model: e.target.value })} placeholder="e.g. MG5" className={input} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">
+              VIN <span className="font-normal text-neutral-500">(optional)</span>
+            </span>
+            <input value={f.vin} onChange={(e) => set({ vin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 17) })} dir="ltr" className={`${input} font-mono`} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">
+              Mileage now (km) <span className="font-normal text-neutral-500">(optional)</span>
+            </span>
+            <input value={f.km} onChange={(e) => set({ km: e.target.value.replace(/[^\d]/g, "") })} inputMode="numeric" className={input} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-semibold text-neutral-700">
+              Last service at (km) <span className="font-normal text-neutral-500">(optional)</span>
+            </span>
+            <input value={f.lastServiceKm} onChange={(e) => set({ lastServiceKm: e.target.value.replace(/[^\d]/g, "") })} inputMode="numeric" className={input} />
+          </label>
+        </div>
+        {err && <p className="text-sm text-red-700">{err}</p>}
+        <div className="flex gap-2 pt-1">
+          <button type="button" onClick={() => (setOpen(false), setErr(null))} className="flex-1 rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="flex-1 rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+            {busy ? "Saving…" : "Add the car"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 type Mode = null | "condition" | "service" | "km" | "transfer" | "note" | "registration";
 

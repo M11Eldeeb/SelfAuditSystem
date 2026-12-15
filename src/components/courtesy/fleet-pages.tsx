@@ -5,7 +5,7 @@ import { agreementsTable, courtesyStaff, type Agreement } from "@/lib/courtesy/a
 import { canEditRegistration, canManageFleet, canRequestTransfer, canSetCondition, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
 import { CONDITIONS, EVENT_LABEL, ON_LOAN, TRANSFER_LABEL, conditionOf, regDate, regState, serviceState, type TransferStatus, type Vehicle } from "@/lib/courtesy/fleet";
 import { STATUS_LABEL, nowMs } from "@/lib/courtesy/agreements";
-import { VehicleActions } from "@/components/courtesy/fleet-actions";
+import { AddVehicleButton, VehicleActions } from "@/components/courtesy/fleet-actions";
 import { SearchBox } from "@/components/courtesy/search-box";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }) : "—");
@@ -82,6 +82,7 @@ export async function VehiclesTab({ base, filter }: { base: string; filter?: str
         <div className="min-w-0 flex-1">
           <SearchBox target="cc-fleet" placeholder="Search plate, model, VIN, customer or branch" />
         </div>
+        {s.user.role === "officer" && !s.user.viewOnly && <AddVehicleButton branches={branches.map((b) => ({ id: b.id, name: b.name }))} />}
         {(manage || request) && (
           <a href={`/api/courtesy/vehicles/excel${f.id ? `?f=${f.id}` : ""}`} className="rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-800 shadow-sm hover:bg-neutral-50">
             ↓ Export to Excel ({shown.length})

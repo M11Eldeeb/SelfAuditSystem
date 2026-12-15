@@ -6,7 +6,7 @@ import { sendMail } from "@/lib/gmail";
 import { siteOrigin } from "@/lib/site-origin";
 import { courtesyStaff } from "@/lib/courtesy/agreements-server";
 import { addEvent, canEditRegistration, canEditTerms, canManageFleet, canRequestTransfer, canSetCondition, receptionManagerEmails, transfersTable, vehiclesTable } from "@/lib/courtesy/fleet-server";
-import { CONDITIONS, conditionOf, regDate, type Condition, type Vehicle } from "@/lib/courtesy/fleet";
+import { CONDITIONS, conditionOf, plateKey, regDate, type Condition, type Vehicle } from "@/lib/courtesy/fleet";
 
 const PATHS = ["/advisor/courtesy-cars", "/admin/courtesy-cars", "/audit/courtesy-cars"];
 const revalidateAll = () => PATHS.forEach((p) => revalidatePath(p, "layout"));
@@ -20,6 +20,34 @@ async function manageable(vehicleId: string, may = canManageFleet) {
   const v = data as Vehicle | null;
   if (!v || (s.branchId && v.branch_id !== s.branchId)) return { error: "Car not found." as const };
   return { ...s, v };
+}
+
+/** A warranty officer adds a courtesy car to the fleet: plate, branch, model, VIN, mileage, last service. */
+export async function addCourtesyVehicle(input: { plate: string; branchId: string; model: string; vin: string; km: string; lastServiceKm: string }): Promise<{ id?: string; error?: string }> {
+  const s = await courtesyStaff();
+  if (s.user.role !== "officer" || s.user.viewOnly) return { error: "Only a warranty officer adds a courtesy car." };
+  const plate = String(input.plate ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  const key = plateKey(plate);
+  if (!key) return { error: "Enter the plate number." };
+  const { data: branch } = await createAdminClient().from("self_audit_branches").select("id, active").eq("id", input.branchId).maybeSingle();
+  if (!branch?.active) return { error: "Choose the branch." };
+  const vin = String(input.vin ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (vin && vin.length !== 17) return { error: "The VIN has 17 characters (or leave it empty)." };
+  const num = (v: string) => (String(v ?? "").trim() === "" ? null : Math.round(Number(String(v).replace(/[,\s]/g, ""))));
+  const km = num(input.km);
+  const last = num(input.lastServiceKm);
+  if ((km != null && (!Number.isFinite(km) || km < 0 || km > 2_000_000)) || (last != null && (!Number.isFinite(last) || last < 0 || last > 2_000_000))) return { error: "Check the mileage." };
+  if (km != null && last != null && last > km) return { error: "The last service cannot be above the current mileage." };
+  const { data: dup } = await vehiclesTable().select("id, plate").eq("plate_key", key).maybeSingle();
+  if (dup) return { error: `Plate ${dup.plate} is already in the fleet.` };
+  const { data, error } = await vehiclesTable()
+    .insert({ plate, plate_key: key, branch_id: branch.id, model: String(input.model ?? "").trim().slice(0, 80) || null, vin: vin || null, km, last_service_km: last })
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.code === "23505" ? "This plate is already in the fleet." : error.message };
+  await addEvent({ vehicle_id: data.id, kind: "added", km, body: "Added by a warranty officer", by: s.user });
+  revalidateAll();
+  return { id: data.id };
 }
 
 /** Available, accident, maintenance, on hold, out of service - with a note. */
