@@ -20,6 +20,31 @@ import { BoldButton, LinkPicker, RichText } from "@/components/manual/rich-text"
 import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
+
+/** The list with item i moved one place up (-1) or down (+1). */
+function moved<T>(list: T[], i: number, d: -1 | 1): T[] {
+  const j = i + d;
+  if (j < 0 || j >= list.length) return list;
+  const out = [...list];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+/** ↑ ↓ buttons for one item of a list. */
+function MoveButtons({ i, count, onMove, label }: { i: number; count: number; onMove: (d: -1 | 1) => void; label: string }) {
+  if (count < 2) return null;
+  const cls = "rounded-lg px-2 py-1 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30";
+  return (
+    <>
+      <button type="button" onClick={() => onMove(-1)} disabled={i === 0} className={cls} aria-label={`Move ${label} up`} title="Move up">
+        ↑
+      </button>
+      <button type="button" onClick={() => onMove(1)} disabled={i === count - 1} className={cls} aria-label={`Move ${label} down`} title="Move down">
+        ↓
+      </button>
+    </>
+  );
+}
 /** Suggested categories (any other can be typed). */
 const CATEGORIES = ["Claims", "Warranty start date", "Warranty parts & scrap", "Campaigns & recalls", "Goodwill", "Documents & reports", "General"];
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -470,7 +495,7 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
     <div className="space-y-2">
       {list.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {list.map((m) => (
+          {list.map((m, k) => (
             <div key={m.id} className="relative">
               {m.kind === "image" && m.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -481,6 +506,16 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
                 <div className="flex h-20 w-28 items-center justify-center rounded-lg bg-neutral-100 p-1 text-center text-[11px] text-neutral-600 ring-1 ring-black/10">
                   {m.kind === "video" ? "🎬 " : m.kind === "html" ? "🌐 " : "📄 "}
                   {m.name}
+                </div>
+              )}
+              {list.length > 1 && (
+                <div className="mt-1 flex justify-center gap-1">
+                  <button type="button" onClick={() => onChange(moved(list, k, -1))} disabled={k === 0} className="rounded px-1.5 text-[12px] text-neutral-600 hover:bg-neutral-100 disabled:opacity-30" aria-label={`Move ${m.name} earlier`} title="Move earlier">
+                    ←
+                  </button>
+                  <button type="button" onClick={() => onChange(moved(list, k, 1))} disabled={k === list.length - 1} className="rounded px-1.5 text-[12px] text-neutral-600 hover:bg-neutral-100 disabled:opacity-30" aria-label={`Move ${m.name} later`} title="Move later">
+                    →
+                  </button>
                 </div>
               )}
               <button type="button" onClick={() => onChange(list.filter((x) => x.id !== m.id))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[11px] font-bold text-white" aria-label={`Remove ${m.name}`}>
@@ -543,7 +578,10 @@ function BranchEdit({
                   <option value="end">Then: close (end of the guide)</option>
                 </select>
                 )}
-                <button type="button" onClick={() => onChange(list.filter((_, k) => k !== j))} className="ms-auto rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label={`Remove ${b.label}`}>
+                <span className="ms-auto flex shrink-0 items-center">
+                  <MoveButtons i={j} count={list.length} onMove={(d) => onChange(moved(list, j, d))} label={b.label || "case"} />
+                </span>
+                <button type="button" onClick={() => onChange(list.filter((_, k) => k !== j))} className="rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label={`Remove ${b.label}`}>
                   ×
                 </button>
               </div>
@@ -582,13 +620,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
   const uploaded = useRef<string[]>([]);
   const set = (patch: Partial<ManualInput>) => setM((c) => ({ ...c, ...patch }));
   const setStep = (i: number, patch: Partial<ManualInput["steps"][number]>) => set({ steps: m.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-  const move = (i: number, d: -1 | 1) => {
-    const steps = [...m.steps];
-    const j = i + d;
-    if (j < 0 || j >= steps.length) return;
-    [steps[i], steps[j]] = [steps[j], steps[i]];
-    set({ steps });
-  };
+  const move = (i: number, d: -1 | 1) => set({ steps: moved(m.steps, i, d) });
   const usedPaths = (x: ManualInput) => new Set([...x.media, ...x.steps.flatMap((s) => [...s.media, ...branchFiles(s.branches)])].map((f) => f.id));
   const leftOver = (x: ManualInput) => uploaded.current.filter((p) => !usedPaths(x).has(p));
 
@@ -675,6 +707,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
         {m.requirements.map((r, i) => (
           <div key={i} className="flex gap-2">
             <input dir="auto" value={r} onChange={(e) => set({ requirements: m.requirements.map((x, j) => (j === i ? e.target.value : x)) })} placeholder="e.g. The VIN and the mileage photo" className={field} />
+            <MoveButtons i={i} count={m.requirements.length} onMove={(d) => set({ requirements: moved(m.requirements, i, d) })} label="requirement" />
             <button type="button" onClick={() => set({ requirements: m.requirements.filter((_, j) => j !== i) })} className="rounded-lg px-2 text-red-600 hover:bg-red-50" aria-label="Remove">
               ×
             </button>
