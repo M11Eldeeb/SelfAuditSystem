@@ -421,6 +421,17 @@ function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: 
         return (
           <div key={b.id} className={`space-y-2 rounded-lg bg-white p-3 ring-1 ring-black/[0.06] ${pick === b.id ? "" : "hidden print:block"}`}>
             <div className="text-[13px] font-bold text-[#c4121a]">{b.label}</div>
+            {(b.who || !!b.onlyFor?.length) && (
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                {b.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {manualRoleLabel(b.who)}</span>}
+                {!!b.onlyFor?.length && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">🔒 Details for {b.onlyFor.map(manualRoleLabel).join(", ")} only</span>}
+              </div>
+            )}
+            {b.hidden && (
+              <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-sky-50 p-3 text-[14px] leading-relaxed text-sky-950 ring-1 ring-sky-200">
+                {b.othersText ? <RichText text={b.othersText} /> : `This case is done by ${b.onlyFor?.map(manualRoleLabel).join(", ") || "another team"}.`}
+              </p>
+            )}
             {b.body && <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#3a3a3c]"><RichText text={b.body} /></p>}
             <MediaGrid list={b.media} />
             {b.branches?.length ? (
@@ -534,6 +545,48 @@ const MAX_DEPTH = 4; // as the server (MANUAL_BRANCH_DEPTH)
 const branchFiles = (list: ManualBranch[] | undefined): ManualMedia[] => (list ?? []).flatMap((b) => [...b.media, ...branchFiles(b.branches)]);
 
 /** A step's conditions (Yes / No) or scenarios: each with its text, files and the step it leads to. */
+/** Who does a case and who sees its details (as for a step); the others see its name and the text written for them. */
+function RoleFields({ who, onlyFor, othersText, field, onChange }: { who: string; onlyFor: string[]; othersText: string; field: string; onChange: (p: { who?: string; onlyFor?: string[]; othersText?: string }) => void }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
+          Done by
+          <select value={who} onChange={(e) => onChange({ who: e.target.value })} className="rounded-lg border border-neutral-300 bg-white px-2 py-0.5 text-[11px]">
+            <option value="">Anyone / not set</option>
+            {MANUAL_ROLES.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="ms-1 font-semibold text-[#3a3a3c]">Visible to:</span>
+        <button type="button" onClick={() => onChange({ onlyFor: [] })} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${!onlyFor.length ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300"}`}>
+          Everyone
+        </button>
+        {MANUAL_ROLES.map((r) => {
+          const on = onlyFor.includes(r.key);
+          return (
+            <button key={r.key} type="button" onClick={() => onChange({ onlyFor: on ? onlyFor.filter((k) => k !== r.key) : [...onlyFor, r.key] })} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${on ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-700 ring-neutral-300"}`}>
+              {r.label}
+            </button>
+          );
+        })}
+      </div>
+      {onlyFor.length > 0 && (
+        <div className="space-y-1 rounded-lg bg-sky-50 p-2 ring-1 ring-sky-200">
+          <textarea data-rich-box dir="auto" rows={2} value={othersText} onChange={(e) => onChange({ othersText: e.target.value })} placeholder="What the others see in this case instead (optional)" className={field} />
+          <span data-rich className="flex items-center gap-2 text-[11px] text-sky-900">
+            <BoldButton value={othersText} onChange={(v) => onChange({ othersText: v })} />
+            They see the case&apos;s name and this text - not its details, files or inner cases.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BranchEdit({
   list,
   depth,
@@ -585,6 +638,7 @@ function BranchEdit({
                   ×
                 </button>
               </div>
+              <RoleFields who={b.who ?? ""} onlyFor={b.onlyFor ?? []} othersText={b.othersText ?? ""} field={field} onChange={(patch) => setB(j, patch)} />
               <textarea data-rich-box dir="auto" rows={2} value={b.body} onChange={(e) => setB(j, { body: e.target.value })} placeholder="What to do in this case" className={field} />
               <LinkPicker value={b.body} onChange={(body) => setB(j, { body })} onPick={(t) => setB(j, { body: `${b.body}${b.body && !b.body.endsWith(" ") ? " " : ""}${t}` })} />
               <MediaEdit list={b.media} onChange={(media) => setB(j, { media })} onUploaded={onUploaded} />

@@ -25,6 +25,14 @@ export function seesStep(step: { onlyFor?: string[] | null }, portalRole: string
   return step.onlyFor.some((k) => mine.includes(k));
 }
 
+/**
+ * A step's cases as this person may see them (every level): a case for other roles keeps its name, who does it and
+ * the text for the others, without its details, files or inner cases.
+ */
+export function visibleBranches<B extends { onlyFor?: string[] | null; body?: string; media?: unknown[]; branches?: B[] | null; hidden?: boolean }>(list: B[] | null | undefined, portalRole: string, editor: boolean): B[] {
+  return (list ?? []).map((b) => (seesStep(b, portalRole, editor) ? { ...b, branches: visibleBranches(b.branches, portalRole, editor) } : { ...b, body: "", media: [], branches: [], hidden: true }));
+}
+
 /** Calculators a step can show (the reader types the inputs and gets the answer). */
 export const MANUAL_TOOLS: { key: string; label: string }[] = [{ key: "warranty_start", label: "Warranty start date (ATA + invoice date)" }];
 

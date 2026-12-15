@@ -24,7 +24,21 @@ export function manualFolder(): Promise<string> {
 
 /** A condition / scenario of a step: "Yes", "No", "Scenario A" ... with its own text, files and where to go next. */
 /** A case may hold its own cases (Yes → Scenario 1 / Scenario 2 ...): `branches`, up to MANUAL_BRANCH_DEPTH levels. */
-export type ManualBranch = { id: string; label: string; body: string; media: ManualMedia[]; goto: string; branches?: ManualBranch[] };
+export type ManualBranch = {
+  id: string;
+  label: string;
+  body: string;
+  media: ManualMedia[];
+  goto: string;
+  branches?: ManualBranch[];
+  /** Who does this case (a MANUAL_ROLES key), "" nobody in particular. */
+  who?: string;
+  /** Only these roles see the case's details (empty: everyone); the others see its name and othersText. */
+  onlyFor?: string[];
+  othersText?: string;
+  /** Set by the server: the details are hidden from this reader. */
+  hidden?: boolean;
+};
 export const MANUAL_BRANCH_DEPTH = 4;
 
 type WithMedia = { media?: ManualMedia[] | null; branches?: WithMedia[] | null };

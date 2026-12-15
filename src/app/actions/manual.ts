@@ -6,7 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
-import { MANUAL_ROLES, MANUAL_TOOLS, seesStep } from "@/lib/manual/roles";
+import { MANUAL_ROLES, MANUAL_TOOLS, seesStep, visibleBranches } from "@/lib/manual/roles";
 import { MANUAL_BRANCH_DEPTH, MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
@@ -110,7 +110,10 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
   const m = data as Row | null;
   if (!m || (!m.published && !r.edit)) return { error: "This guide is not there any more." };
   const withUrl = (list: ManualMedia[] | null) => (list ?? []).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
-  const urlBranches = (list: ManualBranch[] | undefined): ManualBranch[] => (list ?? []).map((b) => ({ ...b, media: withUrl(b.media), branches: urlBranches(b.branches) }));
+  // Cases for other roles only lose their details (every level).
+  const urlBranches = (list: ManualBranch[] | undefined): ManualBranch[] => visibleBranches(list, r.user.role, r.edit).map(function url(b): ManualBranch {
+    return { ...b, media: withUrl(b.media), branches: (b.branches ?? []).map(url) };
+  });
   return {
     manual: {
       id: m.id,
@@ -144,6 +147,9 @@ function cleanBranches(list: unknown, depth: number): ManualBranch[] {
     // "" next step, "end" end of the guide, or a step id.
     goto: String(b?.goto ?? "").slice(0, 40),
     branches: cleanBranches(b?.branches, depth + 1),
+    who: ROLE_KEYS.has(String(b?.who)) ? String(b.who) : "",
+    onlyFor: [...new Set((Array.isArray(b?.onlyFor) ? b.onlyFor : []).map(String).filter((k: string) => ROLE_KEYS.has(k)))] as string[],
+    othersText: String(b?.othersText ?? "").trim().slice(0, 3000),
   }));
 }
 
