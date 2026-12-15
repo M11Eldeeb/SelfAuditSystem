@@ -5,7 +5,7 @@ import { agreementsTable, courtesyStaff, type Agreement } from "@/lib/courtesy/a
 import { canEditRegistration, canManageFleet, canRequestTransfer, canSetCondition, eventsTable, loadFleet, syncFleet, transfersTable, vehiclesTable, type FleetRow } from "@/lib/courtesy/fleet-server";
 import { CONDITIONS, EVENT_LABEL, ON_LOAN, TRANSFER_LABEL, conditionOf, regDate, regState, serviceState, type TransferStatus, type Vehicle } from "@/lib/courtesy/fleet";
 import { STATUS_LABEL, nowMs } from "@/lib/courtesy/agreements";
-import { AddVehicleButton, VehicleActions } from "@/components/courtesy/fleet-actions";
+import { AddVehicleButton, EditVehicleButton, VehicleActions } from "@/components/courtesy/fleet-actions";
 import { SearchBox } from "@/components/courtesy/search-box";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }) : "—");
@@ -272,7 +272,8 @@ export async function VehiclePage({ id, base }: { id: string; base: string }) {
         )}
       </section>
 
-      <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
+      <section className="space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-neutral-200/70">
+        {s.user.role === "officer" && !s.user.viewOnly && <EditVehicleButton vehicle={{ id: v.id, plate: v.plate, model: v.model, vin: v.vin }} />}
         <VehicleActions vehicle={{ id: v.id, condition: v.condition, km: v.km, branch_id: v.branch_id }} branches={(branches ?? []).filter((b) => b.id)} canManage={manage} canStatus={status} canRequest={canRequestTransfer(s.user)} canNote={s.canEdit || canRequestTransfer(s.user)} transfer={openTransfer} myBranchId={s.branchId} registration={canEditRegistration(s.user) ? regForm(v) : undefined} />
       </section>
 

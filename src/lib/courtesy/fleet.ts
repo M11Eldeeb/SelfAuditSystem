@@ -24,6 +24,8 @@ export type Vehicle = {
   id: string;
   plate: string;
   plate_key: string;
+  /** Earlier plates of the car (migration 0232): the sheet may still use them. */
+  old_plate_keys?: string[] | null;
   model: string | null;
   vin: string | null;
   branch_id: string | null;
@@ -93,6 +95,7 @@ export const EVENT_LABEL: Record<string, string> = {
   km: "Mileage updated",
   loan_out: "Handed to a customer",
   extended: "Agreement extended",
+  edited: "Car details changed",
   loan_in: "Returned by the customer",
   transfer_requested: "Transfer requested",
   transfer_sent: "Sent to the other branch",

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addCourtesyVehicle, addVehicleNote, moveTransfer, recordVehicleService, requestVehicleTransfer, saveVehicleRegistration, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
+import { addCourtesyVehicle, addVehicleNote, editCourtesyVehicle, moveTransfer, recordVehicleService, requestVehicleTransfer, saveVehicleRegistration, setVehicleCondition, updateVehicleKm } from "@/app/actions/courtesy-fleet";
 import { CONDITIONS, type Condition } from "@/lib/courtesy/fleet";
 
 /** Warranty officer: "+ Add a car" to the fleet. */
@@ -88,6 +88,64 @@ export function AddVehicleButton({ branches }: { branches: { id: string; name: s
         </div>
       </form>
     </div>
+  );
+}
+
+/** Warranty officer: correct the car's plate, model or VIN. */
+export function EditVehicleButton({ vehicle }: { vehicle: { id: string; plate: string; model: string | null; vin: string | null } }) {
+  const router = useRouter();
+  const start = { plate: vehicle.plate, model: vehicle.model ?? "", vin: vehicle.vin ?? "" };
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(start);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const input = "h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900";
+  if (!open)
+    return (
+      <button type="button" onClick={() => (setF(start), setErr(null), setOpen(true))} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-800 hover:bg-neutral-50">
+        ✎ Edit car details
+      </button>
+    );
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setErr(null);
+        setBusy(true);
+        const r = await editCourtesyVehicle(vehicle.id, f);
+        setBusy(false);
+        if (r.error) return setErr(r.error);
+        setOpen(false);
+        router.refresh();
+      }}
+      className="w-full space-y-3 rounded-xl bg-neutral-50 p-4 ring-1 ring-neutral-200"
+    >
+      <p className="font-bold text-neutral-900">Edit car details</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block text-sm">
+          <span className="mb-1 block font-semibold text-neutral-700">Plate</span>
+          <input required value={f.plate} onChange={(e) => setF({ ...f, plate: e.target.value })} className={input} />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block font-semibold text-neutral-700">Model</span>
+          <input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} className={input} />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block font-semibold text-neutral-700">VIN</span>
+          <input value={f.vin} onChange={(e) => setF({ ...f, vin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 17) })} dir="ltr" className={`${input} font-mono`} />
+        </label>
+      </div>
+      <p className="text-xs text-neutral-500">The change is kept in the car&apos;s history. A changed plate still matches the courtesy cars sheet under the old plate.</p>
+      {err && <p className="text-sm text-red-700">{err}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-sm font-semibold text-neutral-700 hover:bg-neutral-100">
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 

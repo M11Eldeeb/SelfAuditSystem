@@ -50,6 +50,47 @@ export async function addCourtesyVehicle(input: { plate: string; branchId: strin
   return { id: data.id };
 }
 
+/** A warranty officer corrects a car's plate, model or VIN; the change goes into the car's history. */
+export async function editCourtesyVehicle(vehicleId: string, input: { plate: string; model: string; vin: string }): Promise<{ error?: string }> {
+  const s = await courtesyStaff();
+  if (s.user.role !== "officer" || s.user.viewOnly) return { error: "Only a warranty officer edits a car's details." };
+  const { data } = await vehiclesTable().select("*").eq("id", vehicleId).maybeSingle();
+  const v = data as Vehicle | null;
+  if (!v) return { error: "Car not found." };
+  const plate = String(input.plate ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  const key = plateKey(plate);
+  if (!key) return { error: "Enter the plate number." };
+  const vin = String(input.vin ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (vin && vin.length !== 17) return { error: "The VIN has 17 characters (or leave it empty)." };
+  const model = String(input.model ?? "").trim().slice(0, 80) || null;
+  const patch: Record<string, unknown> = {};
+  const changes: string[] = [];
+  if (plate !== v.plate) {
+    if (key !== v.plate_key) {
+      const { data: dup } = await vehiclesTable().select("id, plate").eq("plate_key", key).neq("id", v.id).maybeSingle();
+      if (dup) return { error: `Plate ${dup.plate} is already another car in the fleet.` };
+      patch.plate_key = key;
+      patch.old_plate_keys = [...new Set([...(v.old_plate_keys ?? []), v.plate_key])].filter((k) => k !== key);
+    }
+    patch.plate = plate;
+    changes.push(`Plate ${v.plate} → ${plate}`);
+  }
+  if ((vin || null) !== (v.vin || null)) {
+    patch.vin = vin || null;
+    changes.push(`VIN ${v.vin || "-"} → ${vin || "-"}`);
+  }
+  if (model !== (v.model || null)) {
+    patch.model = model;
+    changes.push(`Model ${v.model || "-"} → ${model || "-"}`);
+  }
+  if (!changes.length) return {};
+  const { error } = await vehiclesTable().update({ ...patch, updated_at: new Date().toISOString() }).eq("id", v.id);
+  if (error) return { error: error.code === "23505" ? "This plate is already another car in the fleet." : error.message.includes("old_plate_keys") ? "Editing cars is not switched on yet (migration 0232)." : error.message };
+  await addEvent({ vehicle_id: v.id, kind: "edited", body: changes.join("; "), by: s.user }).catch(() => {});
+  revalidateAll();
+  return {};
+}
+
 /** Available, accident, maintenance, on hold, out of service - with a note. */
 export async function setVehicleCondition(vehicleId: string, condition: Condition, note: string): Promise<{ error?: string }> {
   const r = await manageable(vehicleId, canSetCondition);

@@ -43,12 +43,13 @@ export async function syncFleet(): Promise<{ added: number; error?: string }> {
     const [sheet, resolve, { data: known }, { data: moved }] = await Promise.all([
       loadCourtesy(),
       branchResolver(),
-      vehiclesTable().select("id, plate_key, condition, condition_at, branch_id, model, vin"),
+      vehiclesTable().select("*"),
       eventsTable().select("vehicle_id").eq("kind", "transfer_received"),
     ]);
     const transferred = new Set(((moved ?? []) as { vehicle_id: string }[]).map((m) => m.vehicle_id));
-    type Known = { id: string; plate_key: string; condition: string; condition_at: string | null; branch_id: string | null; model: string | null; vin: string | null };
-    const byKey = new Map(((known ?? []) as Known[]).map((k) => [k.plate_key, k]));
+    type Known = { id: string; plate_key: string; old_plate_keys?: string[] | null; condition: string; condition_at: string | null; branch_id: string | null; model: string | null; vin: string | null };
+    // A car's earlier plates (edited in the portal) still find it.
+    const byKey = new Map(((known ?? []) as Known[]).flatMap((k) => [...(k.old_plate_keys ?? []).map((o) => [o, k] as const), [k.plate_key, k] as const]));
     const have = new Set(byKey.keys());
     const conditionFrom = (status: string) =>
       /accident|حادث/i.test(status) ? "accident" : /mainten|service|workshop|صيان/i.test(status) ? "maintenance" : /hold/i.test(status) ? "on_hold" : /sold|out of service|scrap/i.test(status) ? "out_of_service" : "available";
@@ -166,8 +167,9 @@ export async function loadFleet(branchId: string | null): Promise<{ rows: FleetR
    * does not list falls back to the sheet's open agreements.
    */
   const sheetLoanOf = (v: Vehicle): OpenLoan | null => {
-    const agreement = sheetLoans.find((x) => x.plateKey === v.plate_key);
-    const status = sheetStatus.get(v.plate_key);
+    const agreement = sheetLoans.find((x) => x.plateKey === v.plate_key || (v.old_plate_keys ?? []).includes(x.plateKey));
+    const keys = [v.plate_key, ...(v.old_plate_keys ?? [])];
+    const status = keys.map((k) => sheetStatus.get(k)).find((x) => x !== undefined);
     if (status !== undefined && !SHEET_ON_LOAN.test(status)) return null;
     if (status === undefined && !agreement) return null;
     // Marked Available in the portal (back with us, though the old application still says on loan): the portal wins -
