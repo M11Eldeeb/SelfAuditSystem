@@ -6,6 +6,7 @@ import { THEME_INIT_SCRIPT } from "@/components/theme";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/site";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { UpdateBanner } from "@/components/update-banner";
+import { DownloadTray } from "@/components/download-tray";
 import { WelcomeIntro } from "@/components/welcome-intro";
 import { WELCOME_INIT_SCRIPT } from "@/components/welcome-intro-script";
 
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <ViewAsBanner />
         <UpdateBanner />
+        <DownloadTray />
       </body>
     </html>
   );
