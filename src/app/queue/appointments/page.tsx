@@ -23,8 +23,8 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
   const branches = await queueBranches();
   const mine = a.allBranches ? branches : branches.filter((b) => b.id === a.branchId);
   const ids = mine.map((b) => b.id);
-  // Service advisors and queue (reception) managers add appointments made by hand.
-  const canAdd = !a.user.viewOnly && a.role !== "parts_advisor" && a.role !== "receptionist";
+  // Service advisors, receptionists and queue (reception) managers add appointments made by hand.
+  const canAdd = !a.user.viewOnly && a.role !== "parts_advisor";
   const canUpload = canUploadAppointments(a);
   const [{ data: appts }, { data: imports }] = await Promise.all([
     ids.length
@@ -134,7 +134,7 @@ export default async function QueueAppointmentsPage({ searchParams }: { searchPa
                   return (
                     <tr key={x.id}>
                       <td className="px-3 py-2 font-semibold tabular-nums">{x.appt_time ? x.appt_time.slice(0, 5) : "—"}</td>
-                      <td className="px-3 py-2 tabular-nums">{x.wip_no}</td>
+                      <td className="px-3 py-2 tabular-nums">{x.wip_no ?? "—"}</td>
                       <td className="px-3 py-2">{x.customer_name ?? "—"}</td>
                       <td className="px-3 py-2 tabular-nums" dir="ltr">
                         {x.mobile ?? "—"}

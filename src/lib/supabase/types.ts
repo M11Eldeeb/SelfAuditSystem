@@ -93,12 +93,12 @@ export interface Database {
       };
       self_audit_queue_appointments: {
         Row: {
-          id: string; branch_id: string; wip_no: string; appt_date: string; appt_time: string | null; customer_name: string | null; mobile: string | null;
+          id: string; branch_id: string; wip_no: string | null; appt_date: string; appt_time: string | null; customer_name: string | null; mobile: string | null;
           vin: string | null; description: string | null; service_reception: string | null; status_text: string | null; appointment_code: string | null;
           source: "mail" | "upload" | "manual"; imported_at: string; created_by: string | null; created_by_name: string | null;
         };
         Insert: {
-          id?: string; branch_id: string; wip_no: string; appt_date: string; appt_time?: string | null; customer_name?: string | null; mobile?: string | null;
+          id?: string; branch_id: string; wip_no?: string | null; appt_date: string; appt_time?: string | null; customer_name?: string | null; mobile?: string | null;
           vin?: string | null; description?: string | null; service_reception?: string | null; status_text?: string | null; appointment_code?: string | null;
           source?: "mail" | "upload" | "manual"; imported_at?: string; created_by?: string | null; created_by_name?: string | null;
         };

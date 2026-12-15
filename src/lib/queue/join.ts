@@ -35,7 +35,8 @@ export const openBranchKept = (branchId: string) => keepFor(`queue-branch:${bran
 export type AppointmentInfo = {
   date: string;
   time: string | null;
-  wip: string;
+  /** Empty for an appointment booked by hand without a WIP. */
+  wip: string | null;
   name: string | null;
   model: string | null;
   vinTail: string | null;
@@ -48,7 +49,7 @@ export type AppointmentMatch = ({ status: "today" } & AppointmentInfo) | ({ stat
 /** WIP as typed ("HER-30142", "030142") -> "30142". */
 export const wipDigits = (v: string) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "").slice(0, 20);
 
-type ApptRow = { id: string; wip_no: string; appt_date: string; appt_time: string | null; customer_name: string | null; vin: string | null; description: string | null };
+type ApptRow = { id: string; wip_no: string | null; appt_date: string; appt_time: string | null; customer_name: string | null; vin: string | null; description: string | null };
 
 /** The sheet's free-text description to a service: "q.s 60 k", "Quick" -> Quick Service; "repair", "Repair+ Quick" -> General Repair. */
 function servicesOf(description: string | null): WipServiceType[] {
@@ -160,7 +161,7 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
   // customer joins with the time they say, marked to be verified by the advisor. On another day: a walk-in.
   const manualTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.appointmentTime ?? "") ? input.appointmentTime! : null;
   let unverified = false;
-  let appointment: { id: string; at: string | null; wip: string } | null = null;
+  let appointment: { id: string; at: string | null; wip: string | null } | null = null;
   const { match, row } = await findAppointment(branch.id, mobile, wipDigits(input.wipNumber ?? ""));
   if (mode === "appointment") {
     if (match.status === "today" && row)
@@ -217,7 +218,7 @@ export async function createTicket(input: JoinInput, addedBy: { id: string; name
       services: services.length ? services : null,
       customer_note: note,
       customer_changes: Object.keys(changes).length ? changes : null,
-      wip_number: appointment?.wip ?? (unverified ? wipDigits(input.wipNumber ?? "") || null : null),
+      wip_number: appointment?.wip || (appointment || unverified ? wipDigits(input.wipNumber ?? "") || null : null),
       appointment_id: appointment?.id ?? null,
       appointment_at: appointment?.at ?? (unverified ? new Date(`${saudiDate(new Date().toISOString())}T${manualTime}:00+03:00`).toISOString() : null),
       ...(unverified ? { appointment_unverified: true } : {}),

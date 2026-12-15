@@ -202,7 +202,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
     sending.current = true;
     setBusy(true);
     setError(null);
-    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip ?? wipNumber, appointmentTime: mode === "appointment" && manual ? apptTime : null, note }).catch(() => ({ id: undefined, error: undefined }));
+    const r = await joinQueue({ branchId: branch.id, name, mobile, mode, services: needsWip ? services : [], wipNumber: appt?.wip || wipNumber, appointmentTime: mode === "appointment" && manual ? apptTime : null, note }).catch(() => ({ id: undefined, error: undefined }));
     if (r.id) router.push(`/q/t/${r.id}`);
     else {
       sending.current = false;
@@ -422,7 +422,7 @@ export function JoinForm({ branch, receiving }: { branch: { id: string; name: st
                 {mode === "appointment" && manual && <Line label={t("Appointment", "الموعد")} value={`${clock(apptTime)} · ${t("to be verified", "قيد التحقق")}`} />}
                 {mode === "appointment" && manual && <Line label={t("WIP number", "رقم WIP")} value={wipNumber} ltr />}
                 {needsWip && services.length > 0 && <Line label={t("Service", "الخدمة")} value={servicesText(services)} />}
-                {appt && /^\d/.test(appt.wip) && <Line label={t("WIP number", "رقم WIP")} value={appt.wip} ltr />}
+                {appt?.wip && /^\d/.test(appt.wip) && <Line label={t("WIP number", "رقم WIP")} value={appt.wip} ltr />}
                 {note.trim() && <Line label={t("Your note", "ملاحظتك")} value={note.trim()} />}
               </dl>
             </div>

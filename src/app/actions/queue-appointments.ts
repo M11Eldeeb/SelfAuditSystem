@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getQueueAccess } from "@/lib/queue/server";
-import { isQuickOnly, normalizeMobile, quickOnlyServices, saudiDate } from "@/lib/queue/core";
+import { RECEPTION_BOOKED, isQuickOnly, normalizeMobile, quickOnlyServices, saudiDate } from "@/lib/queue/core";
 import { canUploadAppointments, importLatestAppointmentsMail, keepAppointmentsFile, parseAppointmentsSheet, saveAppointments, type AppointmentImportResult, verifyByAppointments } from "@/lib/queue/appointments";
 
 async function officer() {
@@ -68,8 +68,8 @@ export async function checkAppointmentsMail(): Promise<AppointmentImportResult> 
 const SERVICE_TEXT = { quick_service: "Quick Service", general_repair: "Repair" } as const;
 
 /**
- * A service advisor or the queue (reception) manager adds an appointment for their branch (head office: any branch).
- * The kiosk matches it like a sheet appointment: by mobile, else by WIP. The description says the services (Quick
+ * A service advisor, the receptionist or the queue (reception) manager adds an appointment for their branch (head office: any branch).
+ * The kiosk matches it like a sheet appointment: by mobile, else by WIP (optional: the receptionist may not have it yet). The description says the services (Quick
  * Service / Repair) so the kiosk ticks them, then the note.
  */
 export async function addManualAppointment(input: {
@@ -84,7 +84,7 @@ export async function addManualAppointment(input: {
   note?: string;
 }): Promise<{ error?: string }> {
   const a = await getQueueAccess();
-  if (!a || a.user.viewOnly || a.role === "parts_advisor" || a.role === "receptionist") return { error: "Only service advisors and queue managers add appointments." };
+  if (!a || a.user.viewOnly || a.role === "parts_advisor") return { error: "Only service advisors, receptionists and queue managers add appointments." };
   if (!(a.allBranches || a.branchId === input.branchId)) return { error: "You can add appointments for your branch only." };
   const today = saudiDate(new Date().toISOString());
   const max = saudiDate(new Date(Date.now() + 90 * 24 * 3600_000).toISOString());
@@ -100,16 +100,20 @@ export async function addManualAppointment(input: {
   const vin = String(input.vin ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 17) || null;
   if (vin && vin.length !== 17) return { error: "The VIN has 17 characters (or leave it empty)." };
   const wip = String(input.wip ?? "").replace(/\D/g, "").replace(/^0+/, "").slice(0, 12);
-  if (!wip) return { error: "Enter the WIP number." };
   const note = String(input.note ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const description = `${services.map((s) => SERVICE_TEXT[s]).join(" + ")}${note ? ` - ${note}` : ""}`;
 
   const admin = createAdminClient();
   const { data: branch } = await admin.from("self_audit_branches").select("id, active").eq("id", input.branchId).maybeSingle();
   if (!branch?.active) return { error: "Branch not found." };
+  // Without a WIP the mobile is the key: one appointment per mobile per day.
+  if (!wip) {
+    const { data: same } = await admin.from("self_audit_queue_appointments").select("id").eq("branch_id", branch.id).eq("appt_date", input.date).eq("mobile", mobile).limit(1).maybeSingle();
+    if (same) return { error: "This mobile already has an appointment on that day." };
+  }
   const { error } = await admin.from("self_audit_queue_appointments").insert({
     branch_id: branch.id,
-    wip_no: wip,
+    wip_no: wip || null,
     appt_date: input.date,
     appt_time: input.time,
     customer_name: name,
@@ -117,7 +121,7 @@ export async function addManualAppointment(input: {
     vin,
     description,
     service_reception: a.user.full_name || a.user.email,
-    status_text: "Added by hand",
+    status_text: a.role === "receptionist" ? RECEPTION_BOOKED : "Added by hand",
     source: "manual",
     created_by: a.user.id,
     created_by_name: a.user.full_name || a.user.email,

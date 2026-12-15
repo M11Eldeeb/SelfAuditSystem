@@ -12,7 +12,7 @@ import { branchTeam, quickShare, withAdvisor, type TeamMember } from "@/lib/queu
 import { modelOfVin } from "@/lib/queue/join";
 import { customerOpenWips, type OpenWip } from "@/lib/queue/open-wips";
 import { vehicleFindings, type QcFinding } from "@/lib/qc/findings";
-import { ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
+import { RECEPTION_BOOKED, ALL_TIERS, callOrder, fullOrder, pickNext, tierOf, startOfSaudiDay, type QueueTicket, type QueueSettings, type Tier, type TicketStatus } from "@/lib/queue/core";
 import type { Database } from "@/lib/supabase/types";
 import { sendMail } from "@/lib/gmail";
 import { siteOrigin } from "@/lib/site-origin";
@@ -491,7 +491,7 @@ export async function pinTicket(ticketId: string, on: boolean): Promise<{ error?
 export type TicketAppointment = {
   date: string;
   time: string | null;
-  wip: string;
+  wip: string | null;
   name: string | null;
   mobile: string | null;
   vin: string | null;
@@ -504,6 +504,8 @@ export type TicketAppointment = {
   status: string | null;
   source: "mail" | "upload" | "manual";
   addedBy: string | null;
+  /** The receptionist booked it (by hand, e.g. on the phone). */
+  byReception: boolean;
 };
 
 /** The appointment a ticket came for (as booked), with the vehicle from Open WIPs: for the advisor serving the customer. */
@@ -514,7 +516,9 @@ export async function ticketAppointment(ticketId: string): Promise<TicketAppoint
   const { data: a } = await admin.from("self_audit_queue_appointments").select("*").eq("id", tk.appointment_id).eq("branch_id", tk.branch_id).maybeSingle();
   if (!a) return null;
   const [{ data: w }, model] = await Promise.all([
-    admin.from("self_audit_open_wips").select("model, registration, mileage, vin").eq("branch_id", tk.branch_id).eq("wip_no", a.wip_no).limit(1).maybeSingle(),
+    a.wip_no || tk.wip_number
+      ? admin.from("self_audit_open_wips").select("model, registration, mileage, vin").eq("branch_id", tk.branch_id).eq("wip_no", (a.wip_no || tk.wip_number)!).limit(1).maybeSingle()
+      : Promise.resolve({ data: null as { model: string | null; registration: string | null; mileage: number | null; vin: string | null } | null }),
     modelOfVin(a.vin),
   ]);
   return {
@@ -533,6 +537,7 @@ export async function ticketAppointment(ticketId: string): Promise<TicketAppoint
     status: a.status_text,
     source: a.source,
     addedBy: a.created_by_name,
+    byReception: a.source === "manual" && a.status_text === RECEPTION_BOOKED,
   };
 }
 

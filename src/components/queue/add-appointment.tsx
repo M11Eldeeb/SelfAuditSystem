@@ -6,7 +6,7 @@ import { addManualAppointment, deleteManualAppointment } from "@/app/actions/que
 
 const input = "h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900 outline-none focus:border-brand";
 
-/** "Add appointment": for a service advisor or the queue manager, an appointment made by hand (not in the DMS sheet). */
+/** "Add appointment": for a service advisor, the receptionist or the queue manager, an appointment made by hand (not in the DMS sheet). */
 export function AddAppointment({ branches, defaultBranchId, defaultDate }: { branches: { id: string; name: string; quickOnly?: boolean }[]; defaultBranchId: string; defaultDate: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -57,7 +57,7 @@ export function AddAppointment({ branches, defaultBranchId, defaultDate }: { bra
           >
             <div>
               <h2 className="text-lg font-semibold text-neutral-900">Add appointment</h2>
-              <p className="text-sm text-neutral-500">For an appointment made by hand. The customer is found at the kiosk by mobile or WIP, like the DMS sheet.</p>
+              <p className="text-sm text-neutral-500">For an appointment made by hand. The customer is found at the kiosk by mobile (or WIP when given), like the DMS sheet.</p>
             </div>
             {branches.length > 1 && (
               <label className="block text-sm">
@@ -102,8 +102,10 @@ export function AddAppointment({ branches, defaultBranchId, defaultDate }: { bra
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-sm">
-                <span className="mb-1 block font-medium text-neutral-700">WIP</span>
-                <input required value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" dir="ltr" className={input} />
+                <span className="mb-1 block font-medium text-neutral-700">
+                  WIP <span className="font-normal text-neutral-500">(optional)</span>
+                </span>
+                <input value={wip} onChange={(e) => setWip(e.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" dir="ltr" className={input} />
               </label>
               <label className="block text-sm">
                 <span className="mb-1 block font-medium text-neutral-700">

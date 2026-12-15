@@ -273,3 +273,6 @@ export function weekdayCounts(tickets: StatTicket[], lang: Lang) {
 }
 
 export const busyLevel = (waiting: number) => (waiting > 8 ? "busy" : waiting > 3 ? "moderate" : "quiet");
+
+/** status_text of an appointment the receptionist booked by hand (the advisor sees "Booked by the receptionist"). */
+export const RECEPTION_BOOKED = "Booked by the receptionist";

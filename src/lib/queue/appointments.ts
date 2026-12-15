@@ -268,7 +268,7 @@ export async function verifyByAppointments(): Promise<void> {
           appointment_checked_at: new Date().toISOString(),
           appointment_checked_by: "DMS sheet",
           appointment_id: a.id,
-          wip_number: a.wip_no,
+          ...(a.wip_no ? { wip_number: a.wip_no } : {}),
           ...(a.appt_time ? { appointment_at: new Date(`${today}T${String(a.appt_time).slice(0, 5)}:00+03:00`).toISOString() } : {}),
         })
         .eq("id", tk.id)

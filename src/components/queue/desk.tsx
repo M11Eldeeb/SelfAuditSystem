@@ -1019,7 +1019,7 @@ function AppointmentCard({ tk }: { tk: QueueTicket }) {
   const a = state?.a;
   const rows: [string, string | null | undefined, boolean?][] = a
     ? [
-        ["WIP", a.wip, true],
+        ["WIP", a.wip ?? (a.source === "manual" ? "Not given at booking" : null), !!a.wip],
         ["Vehicle", a.model],
         ["Plate", a.registration, true],
         ["VIN", a.vin, true],
@@ -1030,7 +1030,7 @@ function AppointmentCard({ tk }: { tk: QueueTicket }) {
         ["Service advisor booked", a.advisor],
         ["Appointment code", a.code, true],
         ["Status in DMS", a.source === "manual" ? null : a.status],
-        ["Added by", a.source === "manual" ? a.addedBy : null],
+        ["Added by", a.source === "manual" && !a.byReception ? a.addedBy : null],
       ]
     : [];
   return (
@@ -1044,6 +1044,15 @@ function AppointmentCard({ tk }: { tk: QueueTicket }) {
         </h3>
         {(a?.time || tk.appointment_at) && <span className="text-lg font-bold tabular-nums">{a?.time ?? apptTime(tk.appointment_at!)}</span>}
       </div>
+      {a?.byReception && (
+        <p className="flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900">
+          <span aria-hidden>📞</span>
+          Booked by the receptionist{a.addedBy ? ` - ${a.addedBy}` : ""}
+          <span className="font-normal" dir="rtl">
+            · حجز الاستقبال
+          </span>
+        </p>
+      )}
       {!state ? (
         <p className="px-4 py-3 text-sm text-neutral-500">Loading the appointment…</p>
       ) : state.failed ? (
