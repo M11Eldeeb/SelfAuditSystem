@@ -16,7 +16,7 @@ import {
   type ManualStep,
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
-import { LinkPicker, RichText } from "@/components/manual/rich-text";
+import { BoldButton, LinkPicker, RichText } from "@/components/manual/rich-text";
 import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
@@ -24,7 +24,8 @@ const MAX_MB = 500;
 const CATEGORIES = ["Claims", "Warranty start date", "Warranty parts & scrap", "Campaigns & recalls", "Goodwill", "Documents & reports", "General"];
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2));
-const kindOf = (f: File): ManualMedia["kind"] => (f.type.startsWith("image/") ? "image" : f.type.startsWith("video/") ? "video" : "file");
+const isHtml = (f: File) => f.type === "text/html" || /\.html?$/i.test(f.name);
+const kindOf = (f: File): ManualMedia["kind"] => (f.type.startsWith("image/") ? "image" : f.type.startsWith("video/") ? "video" : isHtml(f) ? "html" : "file");
 
 const EMPTY: ManualInput = { title: "", category: "Claims", summary: "", requirements: [""], steps: [{ id: "s1", title: "", body: "", media: [] }], media: [], published: false };
 
@@ -143,6 +144,30 @@ export function ManualView() {
   );
 }
 
+/**
+ * An HTML page attached to the manual, shown in the guide. It runs walled off (sandbox without same-origin: it cannot
+ * reach the portal, the signed-in session or its data); "Open full screen" opens it on its own.
+ */
+function HtmlFrame({ m }: { m: ManualMedia }) {
+  const [tall, setTall] = useState(false);
+  return (
+    <div className="overflow-hidden rounded-xl ring-1 ring-black/10 sm:col-span-2">
+      <div className="flex items-center justify-between gap-2 bg-neutral-50 px-3 py-1.5 text-[12px] print:hidden">
+        <span className="truncate font-medium text-[#1d1d1f]">🌐 {m.name}</span>
+        <span className="flex shrink-0 gap-3 font-semibold">
+          <button type="button" onClick={() => setTall((t) => !t)} className="text-[#6e6e73] hover:text-[#1d1d1f]">
+            {tall ? "Smaller" : "Taller"}
+          </button>
+          <a href={m.url} target="_blank" rel="noreferrer" className="text-[#c4121a] hover:underline">
+            Open full screen ↗
+          </a>
+        </span>
+      </div>
+      <iframe src={m.url} title={m.name} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals" referrerPolicy="no-referrer" loading="lazy" className={`block w-full border-0 bg-white ${tall ? "h-[85vh]" : "h-[480px]"}`} />
+    </div>
+  );
+}
+
 function MediaGrid({ list }: { list: ManualMedia[] }) {
   if (!list.length) return null;
   return (
@@ -155,6 +180,8 @@ function MediaGrid({ list }: { list: ManualMedia[] }) {
           </a>
         ) : m.kind === "video" ? (
           <video key={m.id} src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />
+        ) : m.kind === "html" ? (
+          <HtmlFrame key={m.id} m={m} />
         ) : (
           <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-[13px] font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
             📄 <span className="truncate">{m.name}</span>
@@ -400,7 +427,8 @@ function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUp
       }
       const label = `Uploading ${files.length > 1 ? `${n + 1} of ${files.length}: ` : ""}${f.name}`;
       setState(`${label}…`);
-      const r = await manualUploadSession(f.name, f.type, f.size);
+      const mime = isHtml(f) ? "text/html" : f.type;
+      const r = await manualUploadSession(f.name, mime, f.size);
       if (r.error || !r.url) {
         setState(r.error ?? "Could not upload.");
         return;
@@ -408,7 +436,7 @@ function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUp
       try {
         const id = await uploadToSession(r.url, f, (sent) => setState(`${label} - ${fmtBytes(sent)} of ${fmtBytes(f.size)}`));
         onUploaded(id);
-        onAdd({ id, kind: kindOf(f), name: f.name, mime: f.type || "application/octet-stream", url: URL.createObjectURL(f) });
+        onAdd({ id, kind: kindOf(f), name: f.name, mime: mime || "application/octet-stream", url: URL.createObjectURL(f) });
       } catch (e) {
         setState(e instanceof Error ? e.message : `Could not upload ${f.name}.`);
         return;
@@ -423,14 +451,14 @@ function Uploader({ onAdd, onUploaded }: { onAdd: (m: ManualMedia) => void; onUp
         type="file"
         multiple
         hidden
-        accept="image/*,video/*,.pdf,.xlsx,.xls,.docx,.doc"
+        accept="image/*,video/*,.pdf,.xlsx,.xls,.docx,.doc,.html,.htm,text/html"
         onChange={(e) => {
           void upload(e.target.files);
           e.target.value = "";
         }}
       />
       <button type="button" onClick={() => input.current?.click()} disabled={!!state && state.startsWith("Uploading")} className="rounded-lg border border-dashed border-neutral-400 bg-white px-3 py-1.5 text-[12px] font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
-        + Photo / video / file
+        + Photo / video / file / HTML
       </button>
       {state && <span className="text-[12px] text-[#6e6e73]">{state}</span>}
     </div>
@@ -451,7 +479,7 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
                 <video src={m.url} muted preload="metadata" className="h-20 w-28 rounded-lg bg-black object-cover" />
               ) : (
                 <div className="flex h-20 w-28 items-center justify-center rounded-lg bg-neutral-100 p-1 text-center text-[11px] text-neutral-600 ring-1 ring-black/10">
-                  {m.kind === "video" ? "🎬 " : "📄 "}
+                  {m.kind === "video" ? "🎬 " : m.kind === "html" ? "🌐 " : "📄 "}
                   {m.name}
                 </div>
               )}
@@ -519,8 +547,8 @@ function BranchEdit({
                   ×
                 </button>
               </div>
-              <textarea dir="auto" rows={2} value={b.body} onChange={(e) => setB(j, { body: e.target.value })} placeholder="What to do in this case" className={field} />
-              <LinkPicker onPick={(t) => setB(j, { body: `${b.body}${b.body && !b.body.endsWith(" ") ? " " : ""}${t}` })} />
+              <textarea data-rich-box dir="auto" rows={2} value={b.body} onChange={(e) => setB(j, { body: e.target.value })} placeholder="What to do in this case" className={field} />
+              <LinkPicker value={b.body} onChange={(body) => setB(j, { body })} onPick={(t) => setB(j, { body: `${b.body}${b.body && !b.body.endsWith(" ") ? " " : ""}${t}` })} />
               <MediaEdit list={b.media} onChange={(media) => setB(j, { media })} onUploaded={onUploaded} />
               {depth < MAX_DEPTH && (
                 <div className="border-s-2 border-neutral-200 ps-3">
@@ -634,7 +662,11 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
         </label>
         <label className="block space-y-1">
           <span className="text-[13px] font-semibold text-[#1d1d1f]">When / why (short)</span>
-          <textarea dir="auto" rows={3} value={m.summary} onChange={(e) => set({ summary: e.target.value })} placeholder="e.g. Every warranty repair is claimed within 30 days of the repair date." className={field} />
+          <textarea data-rich-box dir="auto" rows={3} value={m.summary} onChange={(e) => set({ summary: e.target.value })} placeholder="e.g. Every warranty repair is claimed within 30 days of the repair date." className={field} />
+          <span data-rich className="flex items-center gap-2 text-[11px] text-[#6e6e73]">
+            <BoldButton value={m.summary} onChange={(summary) => set({ summary })} />
+            select words and click B, or write <code className="rounded bg-neutral-100 px-1">**words**</code>
+          </span>
         </label>
       </section>
 
@@ -727,6 +759,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
                   What the others see in this step instead
                 </label>
                 <textarea
+                  data-rich-box
                   id={`others-${s.id}`}
                   dir="auto"
                   rows={2}
@@ -735,11 +768,15 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
                   placeholder="e.g. Send the registration card, invoice and VIN by email to the warranty team."
                   className={field}
                 />
+                <span data-rich className="flex items-center gap-2 text-[11px] text-sky-900">
+                  <BoldButton value={s.othersText ?? ""} onChange={(othersText) => setStep(i, { othersText })} />
+                  bold: select words and click B
+                </span>
                 <p className="text-[11px] text-sky-900">They see the step&apos;s title, who does it and this text - not the details, files or cases. The people who write the manual see everything.</p>
               </div>
             )}
-            <textarea dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
-            <LinkPicker onPick={(t) => setStep(i, { body: `${s.body}${s.body && !s.body.endsWith(" ") ? " " : ""}${t}` })} />
+            <textarea data-rich-box dir="auto" rows={3} value={s.body} onChange={(e) => setStep(i, { body: e.target.value })} placeholder="What to do in this step" className={field} />
+            <LinkPicker value={s.body} onChange={(body) => setStep(i, { body })} onPick={(t) => setStep(i, { body: `${s.body}${s.body && !s.body.endsWith(" ") ? " " : ""}${t}` })} />
             <MediaEdit list={s.media} onChange={(media) => setStep(i, { media })} onUploaded={onUploaded} />
             <BranchEdit list={s.branches ?? []} depth={1} index={i} steps={m.steps} field={field} onChange={(branches) => setStep(i, { branches })} onUploaded={onUploaded} />
           </div>

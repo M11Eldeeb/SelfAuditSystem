@@ -5,7 +5,7 @@ import { MANUAL_PAGE } from "@/lib/page-access";
 import { ensureFolder } from "@/lib/tech-claims/drive";
 
 /** A photo, video or file of the Warranty Manual: a Google Drive file (Warranty Documents / Warranty Manual). */
-export type ManualMedia = { id: string; kind: "image" | "video" | "file"; name: string; mime: string; url?: string };
+export type ManualMedia = { id: string; kind: "image" | "video" | "file" | "html"; name: string; mime: string; url?: string };
 
 export const MANUAL_MAX_BYTES = 500 * 1024 * 1024;
 

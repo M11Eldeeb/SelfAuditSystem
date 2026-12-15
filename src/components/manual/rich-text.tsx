@@ -38,8 +38,27 @@ function hrefFor(page: (typeof PAGES)[number], area: string): string {
 }
 
 const TOKEN = /@\[([^\]|]{1,80})(?:\|([^\]]{1,120}))?\]|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
+const BOLD = /\*\*([^*\n](?:[^*]|\*(?!\*))*?)\*\*/g;
 
+/** Text with **bold** parts (inside them, page links and web addresses still work). */
 export function RichText({ text }: { text: string }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(BOLD)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(<Links key={`t${at}`} text={text.slice(last, at)} />);
+    out.push(
+      <strong key={`b${at}`} className="font-bold text-[#1d1d1f]">
+        <Links text={m[1]} />
+      </strong>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(<Links key={`t${last}`} text={text.slice(last)} />);
+  return <>{out}</>;
+}
+
+function Links({ text }: { text: string }) {
   const area = (usePathname() ?? "/").split("/")[1] || "admin";
   const out: React.ReactNode[] = [];
   let last = 0;
@@ -73,10 +92,45 @@ export function RichText({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-/** Adds a page link to a text in the editor: pick the page, "@[Page name]" is put at the end. */
-export function LinkPicker({ onPick }: { onPick: (token: string) => void }) {
+/**
+ * Bold: wraps the words selected in the box just above in **...** (nothing selected: adds "**bold**" at the end).
+ * The button keeps the box's selection (it does not take the focus).
+ */
+export function BoldButton({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6e6e73]">
+    <button
+      type="button"
+      title="Bold: select words, then click (or write **words**)"
+      aria-label="Bold"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        const box = e.currentTarget.closest("[data-rich]")?.parentElement?.querySelector("textarea[data-rich-box]") as HTMLTextAreaElement | null;
+        const el = document.activeElement instanceof HTMLTextAreaElement ? document.activeElement : box;
+        const a = el && el.value === value ? el.selectionStart : value.length;
+        const b = el && el.value === value ? el.selectionEnd : value.length;
+        if (a === b) return onChange(`${value}${value && !value.endsWith(" ") ? " " : ""}**bold**`);
+        const sel = value.slice(a, b);
+        // Already bold: take the ** away.
+        const next = /^\*\*[\s\S]*\*\*$/.test(sel) ? sel.slice(2, -2) : `**${sel.trim()}**${/\s$/.test(sel) ? " " : ""}`;
+        onChange(value.slice(0, a) + (/^\s/.test(sel) && !next.startsWith(" ") ? " " : "") + next + value.slice(b));
+        requestAnimationFrame(() => {
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(a, a + next.length);
+        });
+      }}
+      className="rounded-md border border-neutral-300 bg-white px-2 py-0.5 text-[13px] font-black text-[#1d1d1f] hover:bg-neutral-50"
+    >
+      B
+    </button>
+  );
+}
+
+/** Adds a page link to a text in the editor: pick the page, "@[Page name]" is put at the end. With value/onChange: a Bold button too. */
+export function LinkPicker({ onPick, value, onChange }: { onPick: (token: string) => void; value?: string; onChange?: (v: string) => void }) {
+  return (
+    <div data-rich className="flex flex-wrap items-center gap-2 text-[11px] text-[#6e6e73]">
+      {value !== undefined && onChange && <BoldButton value={value} onChange={onChange} />}
       <select
         value=""
         onChange={(e) => {
@@ -93,6 +147,11 @@ export function LinkPicker({ onPick }: { onPick: (token: string) => void }) {
         ))}
       </select>
       <span>
+        {value !== undefined && (
+          <>
+            <code className="rounded bg-neutral-100 px-1">**words**</code> = <b>bold</b>;{" "}
+          </>
+        )}
         or type <code className="rounded bg-neutral-100 px-1">@[Page name]</code> (other words: <code className="rounded bg-neutral-100 px-1">@[Open WIPs|this page]</code>); web addresses link by themselves.
       </span>
     </div>

@@ -147,7 +147,7 @@ function cleanBranches(list: unknown, depth: number): ManualBranch[] {
   }));
 }
 
-const KINDS = new Set(["image", "video", "file"]);
+const KINDS = new Set(["image", "video", "file", "html"]);
 const cleanMedia = (list: unknown): ManualMedia[] =>
   (Array.isArray(list) ? list : [])
     .filter((x): x is ManualMedia => !!x && typeof x.id === "string" && /^[\w-]{10,100}$/.test(x.id) && KINDS.has(x.kind))

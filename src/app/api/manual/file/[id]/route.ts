@@ -8,11 +8,12 @@ import { seesStep } from "@/lib/manual/roles";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const INLINE = /^(application\/pdf|image\/(png|jpe?g|gif|webp|bmp|heic|heif)|video\/)/;
+const INLINE = /^(application\/pdf|image\/(png|jpe?g|gif|webp|bmp|heic|heif)|video\/|text\/html)/;
 
 /**
  * A Warranty Manual photo / video / file from Google Drive, for the people the manual is open to (drafts: only the people
- * who write it). Videos stream in ranges. ?download=1 downloads.
+ * who write it). Videos stream in ranges. ?download=1 downloads. An HTML page runs sandboxed without same-origin: its
+ * scripts work but cannot reach the portal, the signed-in session or its cookies.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -44,7 +45,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "X-Content-Type-Options": "nosniff",
       "Accept-Ranges": "bytes",
     });
-    if (mime !== "application/pdf") headers.set("Content-Security-Policy", "sandbox; default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'");
+    if (mime === "text/html")
+      headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals; frame-ancestors 'self'");
+    else if (mime !== "application/pdf") headers.set("Content-Security-Policy", "sandbox; default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'");
     for (const h of ["Content-Length", "Content-Range"]) {
       const v = upstream.headers.get(h);
       if (v) headers.set(h, v);
