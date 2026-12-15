@@ -134,6 +134,18 @@ export async function myPendingFindings(user: CurrentUser): Promise<QcFinding[]>
   }
 }
 
+/** The advisor's findings already answered (approved / rejected / comes later / done) in the last 60 days, newest answer first. */
+export async function myAnsweredFindings(user: CurrentUser): Promise<QcFinding[]> {
+  if (!seesFindings(user) || !user.branch_id) return [];
+  try {
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const { data } = await findings().select("*").eq("advisor_id", user.id).neq("status", "pending").gte("created_at", since).order("status_at", { ascending: false, nullsFirst: false }).limit(150);
+    return ((data ?? []) as Row[]).map(toFinding);
+  } catch {
+    return [];
+  }
+}
+
 /** The open findings (waiting, or the customer comes later) of a branch's vehicles, by WIP number or VIN. */
 export async function vehicleFindings(branchId: string, wips: (string | null | undefined)[], vins: (string | null | undefined)[]): Promise<QcFinding[]> {
   const w = [...new Set(wips.map(digits).filter(Boolean))];
