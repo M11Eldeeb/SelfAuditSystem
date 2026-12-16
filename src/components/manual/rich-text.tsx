@@ -1,5 +1,6 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PAGES } from "@/lib/page-access";
@@ -37,6 +38,56 @@ function hrefFor(page: (typeof PAGES)[number], area: string): string {
   return page.patterns[0].replace(/\$$/, "");
 }
 
+/**
+ * Inside a guide: "step 7" and a case code such as "1A" (a case whose name starts with it, e.g. "1A - Prior approval")
+ * become links that go back to that step / open that case.
+ */
+export type GuideRefs = { stepIds: string[]; cases: Map<string, string> };
+export const GuideRefsContext = createContext<GuideRefs | null>(null);
+
+/** Opens a case (and the cases around it) and scrolls to it, or scrolls to a step; the target flashes. */
+export function jumpTo(target: { stepId?: string; caseId?: string }) {
+  if (target.caseId) window.dispatchEvent(new CustomEvent("manual-open-case", { detail: target.caseId }));
+  setTimeout(() => {
+    const el = document.getElementById(target.caseId ? `case-${target.caseId}` : `step-${target.stepId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.classList.add("manual-flash");
+    setTimeout(() => el.classList.remove("manual-flash"), 1600);
+  }, 60);
+}
+
+const REF = /\b([Ss]teps?)\s+(\d{1,2})\b|\b([1-9][A-Z])\b/g;
+
+function Refs({ text }: { text: string }) {
+  const refs = useContext(GuideRefsContext);
+  if (!refs) return <>{text}</>;
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(REF)) {
+    const at = m.index ?? 0;
+    const stepId = m[2] ? refs.stepIds[Number(m[2]) - 1] : undefined;
+    const caseId = m[3] ? refs.cases.get(m[3]) : undefined;
+    if (!stepId && !caseId) continue;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(
+      <button
+        key={at}
+        type="button"
+        onClick={() => jumpTo({ stepId, caseId })}
+        title={stepId ? `Go to step ${m[2]}` : `Open case ${m[3]}`}
+        className="rounded px-0.5 font-semibold text-[#c4121a] underline decoration-dotted underline-offset-2 hover:bg-[#c4121a]/10 print:no-underline"
+      >
+        {m[0]}
+      </button>,
+    );
+    last = at + m[0].length;
+  }
+  if (!out.length) return <>{text}</>;
+  if (last < text.length) out.push(text.slice(last));
+  return <>{out}</>;
+}
+
 const TOKEN = /@\[([^\]|]{1,80})(?:\|([^\]]{1,120}))?\]|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 const BOLD = /\*\*([^*\n](?:[^*]|\*(?!\*))*?)\*\*/g;
 
@@ -64,7 +115,7 @@ function Links({ text }: { text: string }) {
   let last = 0;
   for (const m of text.matchAll(TOKEN)) {
     const at = m.index ?? 0;
-    if (at > last) out.push(text.slice(last, at));
+    if (at > last) out.push(<Refs key={`r${at}`} text={text.slice(last, at)} />);
     if (m[3]) {
       out.push(
         <a key={at} href={m[3]} target="_blank" rel="noreferrer" className="font-medium text-[#c4121a] underline underline-offset-2">
@@ -88,7 +139,7 @@ function Links({ text }: { text: string }) {
     }
     last = at + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(<Refs key={`r${last}`} text={text.slice(last)} />);
   return <>{out}</>;
 }
 

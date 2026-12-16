@@ -16,7 +16,7 @@ import {
   type ManualStep,
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
-import { BoldButton, LinkPicker, RichText } from "@/components/manual/rich-text";
+import { BoldButton, GuideRefsContext, LinkPicker, RichText, jumpTo } from "@/components/manual/rich-text";
 import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
@@ -265,7 +265,20 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
   // Show one role's steps only ("" every step).
   const [only, setOnly] = useState("");
   const roles = MANUAL_ROLES.filter((r) => m.steps.some((s) => s.who === r.key));
+  // "step 7" and case codes ("1A - ...") in the text link back to that step / case.
+  const refs = useMemo(() => {
+    const cases = new Map<string, string>();
+    const walk = (list: ManualBranch[] | undefined) =>
+      (list ?? []).forEach((b) => {
+        const code = /^\s*([1-9][A-Z])\b/.exec(b.label)?.[1];
+        if (code && !cases.has(code)) cases.set(code, b.id);
+        walk(b.branches);
+      });
+    m.steps.forEach((s) => walk(s.branches));
+    return { stepIds: m.steps.map((s) => s.id), cases };
+  }, [m.steps]);
   return (
+    <GuideRefsContext.Provider value={refs}>
     <article className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <button type="button" onClick={onBack} className="text-sm font-semibold text-[#6e6e73] hover:text-[#1d1d1f]">
@@ -390,6 +403,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
         ))}
       </ol>
     </article>
+    </GuideRefsContext.Provider>
   );
 }
 
@@ -443,28 +457,53 @@ function gotoLabel(goto: string, index: number, steps: ManualStep[]): { text: st
 }
 
 /** A step's conditions / scenarios: pick the one that fits to see what to do (all of them when printed). */
+/** Is the case `id` this case or inside it? */
+const holds = (b: ManualBranch, id: string): boolean => b.id === id || (b.branches ?? []).some((x) => holds(x, id));
+
 function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: number; steps: ManualStep[] }) {
   const [pick, setPick] = useState<string | null>(null);
+  // A link to a case ("1A") opens it here, or the case that holds it.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const b = branches.find((x) => holds(x, id));
+      if (b) setPick(b.id);
+    };
+    window.addEventListener("manual-open-case", open);
+    return () => window.removeEventListener("manual-open-case", open);
+  }, [branches]);
   return (
-    <div className="space-y-2 rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.05]">
-      <div className="flex flex-wrap gap-2 print:hidden">
-        {branches.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            onClick={() => setPick(pick === b.id ? null : b.id)}
-            className={`rounded-full px-4 py-1.5 text-[13px] font-semibold ring-1 ${pick === b.id ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-800 ring-neutral-300 hover:bg-neutral-100"}`}
-          >
-            {b.label}
-          </button>
-        ))}
+    <div className="space-y-3 rounded-2xl bg-amber-50/60 p-3 ring-1 ring-amber-200">
+      <div className="flex items-center gap-2 text-[14px] font-bold text-amber-950 print:hidden">
+        <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-[13px] text-white">?</span>
+        {pick ? "Your case - tap another to change" : `Choose the case that fits (${branches.length} options)`}
       </div>
-      {!pick && <p className="text-[12px] text-[#6e6e73] print:hidden">Choose the one that fits.</p>}
+      <div className="grid gap-2 sm:grid-cols-2 print:hidden" role="radiogroup">
+        {branches.map((b, k) => {
+          const on = pick === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setPick(on ? null : b.id)}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-3 text-start transition ${on ? "bg-white shadow-sm ring-2 ring-[#c4121a]" : pick ? "bg-white/60 text-neutral-500 ring-1 ring-neutral-200 hover:bg-white hover:text-neutral-900" : "bg-white ring-1 ring-neutral-300 hover:ring-2 hover:ring-[#c4121a]/50"}`}
+            >
+              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${on ? "bg-[#c4121a] text-white" : "bg-neutral-100 text-neutral-600 ring-1 ring-neutral-300"}`}>{on ? "✓" : String.fromCharCode(65 + k)}</span>
+              <span dir="auto" className="text-[14px] leading-snug font-semibold">
+                {b.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {!pick && <p className="text-[12px] font-medium text-amber-900 print:hidden">👆 Tap the one that matches your case to see what to do.</p>}
       {branches.map((b) => {
         const next = gotoLabel(b.goto, index, steps);
         return (
-          <div key={b.id} className={`space-y-2 rounded-lg bg-white p-3 ring-1 ring-black/[0.06] ${pick === b.id ? "" : "hidden print:block"}`}>
-            <div className="text-[13px] font-bold text-[#c4121a]">{b.label}</div>
+          <div key={b.id} id={`case-${b.id}`} className={`scroll-mt-24 space-y-2 rounded-xl border-s-4 border-[#c4121a] bg-white p-3 ring-1 ring-black/[0.06] ${pick === b.id ? "" : "hidden print:block"}`}>
+            <div className="text-[14px] font-bold text-[#c4121a]">{b.label}</div>
             {(b.who || !!b.onlyFor?.length) && (
               <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
                 {b.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {manualRoleLabel(b.who)}</span>}
@@ -481,9 +520,9 @@ function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: 
             {b.branches?.length ? (
               <Choices branches={b.branches} index={index} steps={steps} />
             ) : next.target ? (
-              <a href={`#step-${next.target}`} className="inline-block text-[13px] font-semibold text-[#c4121a] hover:underline">
+              <button type="button" onClick={() => jumpTo({ stepId: next.target! })} className="inline-block rounded-lg bg-[#c4121a] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#a50f16]">
                 → {next.text}
-              </a>
+              </button>
             ) : (
               <div className="text-[13px] font-semibold text-[#6e6e73]">■ {next.text}</div>
             )}

@@ -1038,3 +1038,17 @@ html:has(.dash-bar) .kpi-local-tabs {
     animation: none;
   }
 }
+
+/* Warranty Manual: the step / case a link jumped to flashes briefly. */
+@keyframes manual-flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px #c4121a, 0 0 0 9px rgb(196 18 26 / 0.15);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.manual-flash {
+  animation: manual-flash 1.6s ease-out;
+}
