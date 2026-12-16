@@ -97,13 +97,9 @@ export function AuditDocumentsPanel({ docs }: { docs: AuditDoc[] }) {
       <h2 className="text-sm font-semibold text-neutral-900">Documents</h2>
       {docs.map((d) => (
         <figure key={d.id} className="space-y-1.5">
-          <figcaption className="flex items-center justify-between gap-2 text-xs">
+          {/* No "Open" link here: a photo opens full size on click, and the file-type fallback below has its own link. */}
+          <figcaption className="text-xs">
             <span className="font-semibold text-neutral-800">{d.label}</span>
-            {d.status === "ok" && d.url && (
-              <a href={d.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                Open
-              </a>
-            )}
           </figcaption>
           {d.status === "ok" && d.url ? (
             d.kind === "image" ? (
