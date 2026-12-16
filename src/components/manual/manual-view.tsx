@@ -193,6 +193,52 @@ function HtmlFrame({ m }: { m: ManualMedia }) {
   );
 }
 
+/** The file's type for its badge: PDF, Excel, Word, or the extension. */
+function fileType(m: ManualMedia): { tag: string; cls: string; pdf: boolean } {
+  const ext = (/\.([a-z0-9]{1,5})$/i.exec(m.name)?.[1] ?? "").toLowerCase();
+  if (m.mime === "application/pdf" || ext === "pdf") return { tag: "PDF", cls: "bg-[#c4121a] text-white", pdf: true };
+  if (/^xls/.test(ext) || /spreadsheet|excel/.test(m.mime)) return { tag: "XLS", cls: "bg-emerald-600 text-white", pdf: false };
+  if (/^doc/.test(ext) || /word/.test(m.mime)) return { tag: "DOC", cls: "bg-sky-600 text-white", pdf: false };
+  return { tag: (ext || "FILE").toUpperCase(), cls: "bg-neutral-600 text-white", pdf: false };
+}
+
+/**
+ * A PDF / document attached to the guide: its full name, a type badge, and View here (a PDF opens inside the guide),
+ * Open (new tab) and Download.
+ */
+function FileCard({ m }: { m: ManualMedia }) {
+  const [open, setOpen] = useState(false);
+  const t = fileType(m);
+  const name = m.name.replace(/\.[a-z0-9]{1,5}$/i, "");
+  const btn = "rounded-lg px-2.5 py-1 text-[12px] font-semibold ring-1";
+  return (
+    <div className={`overflow-hidden rounded-xl bg-white ring-1 ring-black/10 ${open ? "sm:col-span-2" : ""}`}>
+      <div className="flex items-start gap-3 p-3">
+        <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[11px] font-black tracking-wide ${t.cls}`}>{t.tag}</span>
+        <div className="min-w-0 flex-1">
+          <div dir="auto" className="text-[14px] leading-snug font-semibold break-words text-[#1d1d1f]">
+            {name}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5 print:hidden">
+            {t.pdf && (
+              <button type="button" onClick={() => setOpen((o) => !o)} className={`${btn} ${open ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-[#1d1d1f] ring-neutral-300 hover:bg-neutral-50"}`}>
+                {open ? "Hide" : "View here"}
+              </button>
+            )}
+            <a href={m.url} target="_blank" rel="noreferrer" className={`${btn} bg-white text-[#1d1d1f] ring-neutral-300 hover:bg-neutral-50`}>
+              Open ↗
+            </a>
+            <a href={`${m.url}${m.url?.includes("?") ? "&" : "?"}download=1`} className={`${btn} bg-white text-[#1d1d1f] ring-neutral-300 hover:bg-neutral-50`}>
+              Download
+            </a>
+          </div>
+        </div>
+      </div>
+      {open && t.pdf && <iframe src={`${m.url}#view=FitH`} title={name} className="block h-[80vh] w-full border-0 border-t border-neutral-200 bg-neutral-100 print:hidden" />}
+    </div>
+  );
+}
+
 function MediaGrid({ list }: { list: ManualMedia[] }) {
   if (!list.length) return null;
   return (
@@ -208,9 +254,7 @@ function MediaGrid({ list }: { list: ManualMedia[] }) {
         ) : m.kind === "html" ? (
           <HtmlFrame key={m.id} m={m} />
         ) : (
-          <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-[13px] font-medium text-[#1d1d1f] ring-1 ring-black/10 hover:bg-neutral-100">
-            📄 <span className="truncate">{m.name}</span>
-          </a>
+          <FileCard key={m.id} m={m} />
         ),
       )}
     </div>
