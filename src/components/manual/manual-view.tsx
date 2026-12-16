@@ -850,7 +850,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
   async function save() {
     setBusy(true);
     setError(null);
-    const strip = (l: ManualMedia[]) => l.map((x) => ({ id: x.id, kind: x.kind, name: x.name, mime: x.mime }));
+    const strip = (l: ManualMedia[]) => l.map((x) => ({ id: x.id, kind: x.kind, name: x.name, mime: x.mime, ...(x.onlyFor?.length ? { onlyFor: x.onlyFor } : {}) }));
     const stripBranches = (l: ManualBranch[] | undefined): ManualBranch[] => (l ?? []).map((b) => ({ ...b, media: strip(b.media), branches: stripBranches(b.branches) }));
     const r = await saveManual({
       ...m,
