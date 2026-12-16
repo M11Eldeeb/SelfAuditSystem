@@ -11,6 +11,7 @@ import {
 } from "@/lib/warranty-room/destroy-evidence-status";
 import { ApproveButton } from "../approve-button";
 import { ReturnButton } from "../return-button";
+import { DownloadVideosButton } from "../download-videos";
 
 const STATE_ORDER: Record<DestroyEvidenceState, number> = { awaiting_approval: 0, not_submitted: 1, approved: 2 };
 const STATE_BADGE: Record<DestroyEvidenceState, { label: string; className: string }> = {
@@ -30,7 +31,7 @@ export default async function DestroyEvidenceCyclePage({ params }: { params: Pro
   const [{ data: evidence }, flaggedByCycle, { data: videos }, { data: branches }] = await Promise.all([
     supabase.from("self_audit_destroy_evidence").select("branch_id, status, submitted_at, sent_at").eq("cycle_id", cycleId),
     getFlaggedClaimCountsByCycleBranch(supabase, cycleId),
-    supabase.from("self_audit_destroy_evidence_videos").select("branch_id, file_name, drive_url").eq("cycle_id", cycleId).order("created_at"),
+    supabase.from("self_audit_destroy_evidence_videos").select("id, branch_id, file_name, drive_url").eq("cycle_id", cycleId).order("created_at"),
     supabase.from("self_audit_branches").select("id, name").or("active.eq.true,keeps_parts.eq.true"),
   ]);
   const branchNameById = new Map((branches ?? []).map((b) => [b.id, b.name]));
@@ -60,10 +61,10 @@ export default async function DestroyEvidenceCyclePage({ params }: { params: Pro
   const countByState = { not_submitted: 0, awaiting_approval: 0, approved: 0 };
   rows.forEach((r) => (countByState[r.state] += 1));
 
-  const videosByBranchId = new Map<string, { name: string; url: string | null }[]>();
+  const videosByBranchId = new Map<string, { id: string; name: string; url: string | null }[]>();
   for (const v of videos ?? []) {
     const list = videosByBranchId.get(v.branch_id) ?? [];
-    list.push({ name: v.file_name, url: v.drive_url });
+    list.push({ id: v.id, name: v.file_name, url: v.drive_url });
     videosByBranchId.set(v.branch_id, list);
   }
 
@@ -90,6 +91,15 @@ export default async function DestroyEvidenceCyclePage({ params }: { params: Pro
           <span className="font-medium">{countByState.awaiting_approval}</span> awaiting approval ·{" "}
           <span className="font-medium">{countByState.approved}</span> approved
         </p>
+        {(videos ?? []).length > 0 && (
+          <div className="mt-3">
+            <DownloadVideosButton
+              folder={`Scrap evidence ${monthLabel}`}
+              label={`Download all branches' videos (${(videos ?? []).length})`}
+              videos={rows.flatMap((r) => (videosByBranchId.get(r.branchId) ?? []).map((v) => ({ id: v.id, name: `${r.name} - ${v.name}` })))}
+            />
+          </div>
+        )}
       </div>
 
       {rows.length === 0 && (
@@ -141,6 +151,7 @@ export default async function DestroyEvidenceCyclePage({ params }: { params: Pro
                         Open on Google Drive
                       </a>
                     )}
+                    <DownloadVideosButton videos={branchVideos} folder={`Scrap evidence ${monthLabel} - ${r.name}`} />
                     <span className="text-xs text-neutral-500">
                       {branchVideos.length} video{branchVideos.length === 1 ? "" : "s"}
                     </span>
@@ -154,6 +165,9 @@ export default async function DestroyEvidenceCyclePage({ params }: { params: Pro
                             Watch on Drive →
                           </a>
                         )}
+                        <a href={`/api/warranty-room/scrap-video/${v.id}?download=1`} className="text-xs font-medium text-neutral-600 hover:underline">
+                          Download
+                        </a>
                       </li>
                     ))}
                   </ul>
