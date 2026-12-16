@@ -17,7 +17,7 @@ import {
 } from "@/app/actions/manual";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
 import { BoldButton, GuideRefsContext, LinkPicker, RichText, jumpTo } from "@/components/manual/rich-text";
-import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate } from "@/lib/manual/roles";
+import { MANUAL_ROLES, MANUAL_TOOLS, manualRoleLabel, warrantyStartDate, whoLabel, whoList } from "@/lib/manual/roles";
 
 const MAX_MB = 500;
 
@@ -279,7 +279,7 @@ function MediaItem({ m }: { m: ManualMedia }) {
 function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdit: boolean; onBack: () => void; onEdit: () => void }) {
   // Show one role's steps only ("" every step).
   const [only, setOnly] = useState("");
-  const roles = MANUAL_ROLES.filter((r) => m.steps.some((s) => s.who === r.key));
+  const roles = MANUAL_ROLES.filter((r) => m.steps.some((s) => whoList(s.who).includes(r.key)));
   // "step 7" and case codes ("1A - ...") in the text link back to that step / case.
   const refs = useMemo(() => {
     const cases = new Map<string, string>();
@@ -355,7 +355,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
                 <div className="text-[13px] font-bold text-[#c4121a]">{r.label}</div>
                 <ul className="mt-1 space-y-0.5 text-[13px] text-[#3a3a3c]">
                   {m.steps.map((s, i) =>
-                    s.who === r.key ? (
+                    whoList(s.who).includes(r.key) ? (
                       <li key={s.id}>
                         <a href={`#step-${s.id}`} className="hover:underline">
                           {i + 1}. {s.title || "Step"}
@@ -385,14 +385,14 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
 
       <ol className="space-y-4">
         {m.steps.map((s, i) => (
-          <li key={s.id} id={`step-${s.id}`} className={`scroll-mt-20 break-inside-avoid rounded-2xl bg-white p-4 ring-1 ring-black/[0.06] ${only && s.who !== only ? "hidden" : ""}`}>
+          <li key={s.id} id={`step-${s.id}`} className={`scroll-mt-20 break-inside-avoid rounded-2xl bg-white p-4 ring-1 ring-black/[0.06] ${only && !whoList(s.who).includes(only) ? "hidden" : ""}`}>
             <div className="flex gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#c4121a] text-sm font-bold text-white">{i + 1}</span>
               <div className="min-w-0 flex-1 space-y-2">
                 {s.title && <h3 dir="auto" className="pt-1 text-[15px] font-semibold text-[#1d1d1f]">{s.title}</h3>}
                 {(s.who || !!s.onlyFor?.length) && (
                   <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                    {s.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {manualRoleLabel(s.who)}</span>}
+                    {s.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {whoLabel(s.who)}</span>}
                     {!!s.onlyFor?.length && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">🔒 Details for {s.onlyFor.map(manualRoleLabel).join(", ")} only</span>}
                   </div>
                 )}
@@ -521,7 +521,7 @@ function Choices({ branches, index, steps }: { branches: ManualBranch[]; index: 
             <div className="text-[14px] font-bold text-[#c4121a]">{b.label}</div>
             {(b.who || !!b.onlyFor?.length) && (
               <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                {b.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {manualRoleLabel(b.who)}</span>}
+                {b.who && <span className="rounded-full bg-[#c4121a]/10 px-2 py-0.5 text-[#c4121a]">👤 {whoLabel(b.who)}</span>}
                 {!!b.onlyFor?.length && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">🔒 Details for {b.onlyFor.map(manualRoleLabel).join(", ")} only</span>}
               </div>
             )}
@@ -684,6 +684,43 @@ const MAX_DEPTH = 4; // as the server (MANUAL_BRANCH_DEPTH)
 const branchFiles = (list: ManualBranch[] | undefined): ManualMedia[] => (list ?? []).flatMap((b) => [...b.media, ...branchFiles(b.branches)]);
 
 /** A step's conditions (Yes / No) or scenarios: each with its text, files and the step it leads to. */
+/** "Done by": one or more roles (kept as "a,b"); the button opens the list to tick. */
+function WhoPicker({ who, onChange }: { who: string; onChange: (who: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const list = whoList(who);
+  return (
+    <span className="relative inline-block">
+      <button type="button" onClick={() => setOpen((o) => !o)} className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 ${list.length ? "bg-[#c4121a]/10 text-[#c4121a] ring-[#c4121a]/30" : "bg-white text-neutral-600 ring-neutral-300"}`}>
+        {list.length ? `👤 ${whoLabel(who)}` : "Anyone / not set"} ▾
+      </button>
+      {open && (
+        <span className="absolute z-20 mt-1 block w-64 space-y-1.5 rounded-xl bg-white p-2 text-[11px] font-normal shadow-lg ring-1 ring-black/10">
+          <span className="block font-semibold text-[#3a3a3c]">Done by (tick one or more)</span>
+          <span className="flex flex-wrap gap-1">
+            {MANUAL_ROLES.map((r) => {
+              const on = list.includes(r.key);
+              return (
+                <button key={r.key} type="button" onClick={() => onChange((on ? list.filter((k) => k !== r.key) : [...list, r.key]).join(","))} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${on ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-700 ring-neutral-300"}`}>
+                  {on ? "✓ " : ""}
+                  {r.label}
+                </button>
+              );
+            })}
+          </span>
+          <span className="flex gap-1">
+            <button type="button" onClick={() => onChange("")} className="rounded-md px-2 py-0.5 font-semibold text-neutral-600 ring-1 ring-neutral-300">
+              Clear
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="rounded-md bg-neutral-900 px-2 py-0.5 font-semibold text-white">
+              Done
+            </button>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Who does a case and who sees its details (as for a step); the others see its name and the text written for them. */
 function RoleFields({ who, onlyFor, othersText, field, onChange }: { who: string; onlyFor: string[]; othersText: string; field: string; onChange: (p: { who?: string; onlyFor?: string[]; othersText?: string }) => void }) {
   return (
@@ -691,14 +728,7 @@ function RoleFields({ who, onlyFor, othersText, field, onChange }: { who: string
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
         <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
           Done by
-          <select value={who} onChange={(e) => onChange({ who: e.target.value })} className="rounded-lg border border-neutral-300 bg-white px-2 py-0.5 text-[11px]">
-            <option value="">Anyone / not set</option>
-            {MANUAL_ROLES.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+          <WhoPicker who={who} onChange={(v) => onChange({ who: v })} />
         </label>
         <span className="ms-1 font-semibold text-[#3a3a3c]">Visible to:</span>
         <button type="button" onClick={() => onChange({ onlyFor: [] })} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${!onlyFor.length ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300"}`}>
@@ -937,14 +967,7 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
               <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
                 Done by
-                <select value={s.who ?? ""} onChange={(e) => setStep(i, { who: e.target.value })} className="rounded-lg border border-neutral-300 bg-white px-2 py-1 text-[12px]">
-                  <option value="">Anyone / not set</option>
-                  {MANUAL_ROLES.map((r) => (
-                    <option key={r.key} value={r.key}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
+                <WhoPicker who={s.who ?? ""} onChange={(v) => setStep(i, { who: v })} />
               </label>
               <label className="flex items-center gap-1.5 font-semibold text-[#3a3a3c]">
                 Calculator

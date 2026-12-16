@@ -6,7 +6,7 @@ import { requireAnyUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocsError, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, trashDriveFile } from "@/lib/tech-claims/drive";
-import { MANUAL_ROLES, MANUAL_TOOLS, seesStep, visibleBranches } from "@/lib/manual/roles";
+import { MANUAL_ROLES, MANUAL_TOOLS, seesStep, visibleBranches, whoList } from "@/lib/manual/roles";
 import { MANUAL_BRANCH_DEPTH, MANUAL_MAX_BYTES, allManualMedia, manualFolder, manualRights, type ManualBranch, type ManualMedia } from "@/lib/manual/server";
 
 /**
@@ -148,7 +148,7 @@ function cleanBranches(list: unknown, depth: number): ManualBranch[] {
     // "" next step, "end" end of the guide, or a step id.
     goto: String(b?.goto ?? "").slice(0, 40),
     branches: cleanBranches(b?.branches, depth + 1),
-    who: ROLE_KEYS.has(String(b?.who)) ? String(b.who) : "",
+    who: [...new Set(whoList(String(b?.who ?? "")))].join(","),
     onlyFor: [...new Set((Array.isArray(b?.onlyFor) ? b.onlyFor : []).map(String).filter((k: string) => ROLE_KEYS.has(k)))] as string[],
     othersText: String(b?.othersText ?? "").trim().slice(0, 3000),
   }));
@@ -199,7 +199,7 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     body: String(s.body ?? "").trim().slice(0, 6000),
     media: cleanMedia(s.media),
     branches: cleanBranches(s.branches, 1),
-    who: ROLE_KEYS.has(String(s.who)) ? String(s.who) : "",
+    who: [...new Set(whoList(String(s.who ?? "")))].join(","),
     othersText: String(s.othersText ?? "").trim().slice(0, 3000),
     tool: MANUAL_TOOLS.some((t) => t.key === s.tool) ? String(s.tool) : "",
     onlyFor: [...new Set((Array.isArray(s.onlyFor) ? s.onlyFor : []).map(String).filter((k) => ROLE_KEYS.has(k)))],

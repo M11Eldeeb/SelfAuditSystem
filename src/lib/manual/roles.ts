@@ -15,6 +15,10 @@ export const MANUAL_ROLES: { key: string; label: string; roles: string[] }[] = [
 
 export const manualRoleLabel = (key: string | null | undefined) => MANUAL_ROLES.find((r) => r.key === key)?.label ?? "";
 
+/** "Done by" can name several roles, kept as "officer,technical" (one role: as before). */
+export const whoList = (who: string | null | undefined): string[] => (who ?? "").split(",").map((k) => k.trim()).filter((k) => MANUAL_ROLES.some((r) => r.key === k));
+export const whoLabel = (who: string | null | undefined) => whoList(who).map(manualRoleLabel).join(" + ");
+
 /** The manual role(s) a portal role belongs to. */
 export const manualRolesOf = (portalRole: string): string[] => MANUAL_ROLES.filter((r) => r.roles.includes(portalRole)).map((r) => r.key);
 
