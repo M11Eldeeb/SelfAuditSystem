@@ -109,7 +109,8 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
   if (error) return { error: error.message };
   const m = data as Row | null;
   if (!m || (!m.published && !r.edit)) return { error: "This guide is not there any more." };
-  const withUrl = (list: ManualMedia[] | null) => (list ?? []).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
+  // A file for some roles only is left out for the others.
+  const withUrl = (list: ManualMedia[] | null) => (list ?? []).filter((x) => seesStep(x, r.user.role, r.edit)).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
   // Cases for other roles only lose their details (every level).
   const urlBranches = (list: ManualBranch[] | undefined): ManualBranch[] => visibleBranches(list, r.user.role, r.edit).map(function url(b): ManualBranch {
     return { ...b, media: withUrl(b.media), branches: (b.branches ?? []).map(url) };
@@ -158,7 +159,10 @@ const cleanMedia = (list: unknown): ManualMedia[] =>
   (Array.isArray(list) ? list : [])
     .filter((x): x is ManualMedia => !!x && typeof x.id === "string" && /^[\w-]{10,100}$/.test(x.id) && KINDS.has(x.kind))
     .slice(0, 30)
-    .map((x) => ({ id: x.id, kind: x.kind, name: String(x.name ?? "").slice(0, 200), mime: String(x.mime ?? "").slice(0, 120) }));
+    .map((x) => {
+      const onlyFor = Array.isArray(x.onlyFor) ? [...new Set(x.onlyFor.filter((k) => MANUAL_ROLES.some((r) => r.key === k)))] : [];
+      return { id: x.id, kind: x.kind, name: String(x.name ?? "").slice(0, 200), mime: String(x.mime ?? "").slice(0, 120), ...(onlyFor.length ? { onlyFor } : {}) };
+    });
 
 /** Files new to a guide must be ones uploaded to the manual's Drive folder (not any Drive file by its id). */
 async function onlyManualFiles(ids: string[]): Promise<string | null> {

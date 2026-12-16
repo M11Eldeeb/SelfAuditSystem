@@ -239,26 +239,41 @@ function FileCard({ m }: { m: ManualMedia }) {
   );
 }
 
+/** Who sees a file kept for some roles (shown to the people who write the manual; the others don't get the file). */
+function MediaLock({ m }: { m: ManualMedia }) {
+  if (!m.onlyFor?.length) return null;
+  return <div className="mb-1 inline-block rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-600">🔒 Only {m.onlyFor.map(manualRoleLabel).join(", ")}</div>;
+}
+
 function MediaGrid({ list }: { list: ManualMedia[] }) {
   if (!list.length) return null;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {list.map((m) =>
-        m.kind === "image" ? (
-          <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-black/10">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.url} alt={m.name} className="max-h-80 w-full bg-neutral-50 object-contain" />
-          </a>
-        ) : m.kind === "video" ? (
-          <video key={m.id} src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />
-        ) : m.kind === "html" ? (
-          <HtmlFrame key={m.id} m={m} />
+        m.onlyFor?.length ? (
+          <div key={m.id} className={`min-w-0 ${m.kind === "html" ? "sm:col-span-2" : ""}`}>
+            <MediaLock m={m} />
+            <MediaItem m={m} />
+          </div>
         ) : (
-          <FileCard key={m.id} m={m} />
+          <MediaItem key={m.id} m={m} />
         ),
       )}
     </div>
   );
+}
+
+function MediaItem({ m }: { m: ManualMedia }) {
+  if (m.kind === "image")
+    return (
+      <a href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-black/10">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={m.url} alt={m.name} className="max-h-80 w-full bg-neutral-50 object-contain" />
+      </a>
+    );
+  if (m.kind === "video") return <video src={m.url} controls preload="metadata" playsInline className="max-h-80 w-full rounded-xl bg-black" />;
+  if (m.kind === "html") return <HtmlFrame m={m} />;
+  return <FileCard m={m} />;
 }
 
 function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdit: boolean; onBack: () => void; onEdit: () => void }) {
@@ -612,6 +627,7 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
                   </button>
                 </div>
               )}
+              <MediaAccess m={m} onChange={(onlyFor) => onChange(list.map((x) => (x.id === m.id ? { ...x, onlyFor } : x)))} />
               <button type="button" onClick={() => onChange(list.filter((x) => x.id !== m.id))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-red-600 text-[11px] font-bold text-white" aria-label={`Remove ${m.name}`}>
                 ×
               </button>
@@ -620,6 +636,46 @@ function MediaEdit({ list, onChange, onUploaded }: { list: ManualMedia[]; onChan
         </div>
       )}
       <Uploader onAdd={(m) => onChange([...list, m])} onUploaded={onUploaded} />
+    </div>
+  );
+}
+
+/** Who sees one file: everyone who sees its step / case, or only the roles picked. */
+function MediaAccess({ m, onChange }: { m: ManualMedia; onChange: (onlyFor: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const only = m.onlyFor ?? [];
+  return (
+    <div className="mt-1 w-28">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title={only.length ? `Only ${only.map(manualRoleLabel).join(", ")}` : "Everyone who sees this step"}
+        className={`w-full truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${only.length ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-600 ring-neutral-300 hover:bg-neutral-50"}`}
+      >
+        {only.length ? `🔒 ${only.length === 1 ? manualRoleLabel(only[0]) : `${only.length} roles`}` : "👁 Everyone"}
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-60 space-y-1.5 rounded-xl bg-white p-2 text-[11px] shadow-lg ring-1 ring-black/10">
+          <div className="font-semibold text-[#3a3a3c]">Who sees this file?</div>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" onClick={() => onChange([])} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${!only.length ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300"}`}>
+              Everyone
+            </button>
+            {MANUAL_ROLES.map((r) => {
+              const on = only.includes(r.key);
+              return (
+                <button key={r.key} type="button" onClick={() => onChange(on ? only.filter((k) => k !== r.key) : [...only, r.key])} className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${on ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-700 ring-neutral-300"}`}>
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-neutral-500">The others don&apos;t see the file and can&apos;t open it.</p>
+          <button type="button" onClick={() => setOpen(false)} className="rounded-md bg-neutral-900 px-2 py-0.5 font-semibold text-white">
+            Done
+          </button>
+        </div>
+      )}
     </div>
   );
 }

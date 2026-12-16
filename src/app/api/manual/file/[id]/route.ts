@@ -29,7 +29,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!m.published && !rights.edit) continue;
     // Files of a step or a case for other roles only are not shown to this person.
     const steps = (m.steps ?? []).filter((s) => seesStep(s, user.role, rights.edit)).map((s) => ({ ...s, branches: visibleBranches(s.branches, user.role, rights.edit) }));
-    file = allManualMedia({ media: m.media, steps }).find((x) => x.id === id);
+    // A file for some roles only: the others can't open it.
+    file = allManualMedia({ media: m.media, steps }).find((x) => x.id === id && seesStep(x, user.role, rights.edit));
     if (file) break;
   }
   if (!file) return NextResponse.json({ error: "Not found." }, { status: 404 });
