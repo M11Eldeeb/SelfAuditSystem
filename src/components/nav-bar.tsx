@@ -188,7 +188,7 @@ export function NavBar({
   const activeLink = links.find((l) => l.href === activeHref);
   const activeLabel = activeLink?.title ?? activeLink?.label;
   const displayName = user.full_name?.trim() || user.email;
-  const roleLabel = `${ROLE_LABEL[user.managerKind ?? user.role] ?? ""}${roleDetail ? ` · ${roleDetail}` : user.managerKind === "manager" || user.managerKind === "national_manager" ? " · all branches" : user.viewOnly ? " · view only" : ""}`;
+  const roleLabel = `${ROLE_LABEL[user.cxViewer ? "complaints_team" : (user.managerKind ?? user.role)] ?? ""}${roleDetail ? ` · ${roleDetail}` : user.managerKind === "manager" || user.managerKind === "national_manager" ? " · all branches" : user.viewOnly ? " · view only" : ""}`;
   const initials = displayName
     .split(/[\s@.]+/)
     .filter(Boolean)

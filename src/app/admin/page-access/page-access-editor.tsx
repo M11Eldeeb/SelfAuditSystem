@@ -22,9 +22,9 @@ export function PageAccessEditor({ initial, canSave }: { initial: Record<string,
   const def = ACCESS_ROLES.find((r) => r.role === role)!;
   const pages = PAGES.filter((p) => all || def.pages.includes(p.key));
   const groups = [...new Set(pages.map((p) => p.group))];
-  const levelOf = (key: string): PageLevel => rules[role]?.[key] ?? defaultLevelOf(key);
+  const levelOf = (key: string): PageLevel => rules[role]?.[key] ?? defaultLevelOf(key, role);
   const set = (key: string, level: PageLevel) => setRules((r) => ({ ...r, [role]: { ...(r[role] ?? {}), [key]: level } }));
-  const changed = (r: string) => Object.entries(rules[r] ?? {}).filter(([k, l]) => l !== defaultLevelOf(k)).length;
+  const changed = (r: string) => Object.entries(rules[r] ?? {}).filter(([k, l]) => l !== defaultLevelOf(k, r)).length;
 
   async function save() {
     setBusy(true);
@@ -97,6 +97,11 @@ export function PageAccessEditor({ initial, canSave }: { initial: Record<string,
             </button>
             {msg && <span className={`text-sm font-semibold ${msg.bad ? "text-red-700" : "text-emerald-700"}`}>{msg.text}</span>}
           </div>
+        )}
+        {role === "complaints_team" && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+            Complaints team: a page you open here is added to their menu and shows the warranty officer&apos;s page for every branch, <b>view only</b> (&quot;View &amp; edit&quot; is view only there too). Their own pages (Complaint cases, Warranty Manual) work as usual.
+          </p>
         )}
         <p className="text-xs text-neutral-500">
           &quot;View &amp; edit&quot; keeps the page as the role has it today (a manager stays view only where he is today). This can hide a page or make it view only; it does not open pages of another area to a role. The Warranty Manual starts hidden for every role: open it here.

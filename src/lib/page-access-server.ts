@@ -21,7 +21,7 @@ async function allRules(): Promise<Map<string, PageAccess>> {
     if (!error)
       for (const r of (data ?? []) as { role: string; page: string; level: PageLevel }[]) {
         // A role's "edit" is the default (left out); a person's "edit" is kept - it lifts their role's limit.
-        if (r.level === "edit" && !r.role.startsWith(USER_KEY) && defaultLevelOf(r.page) === "edit") continue;
+        if (r.level === "edit" && !r.role.startsWith(USER_KEY) && defaultLevelOf(r.page, r.role) === "edit") continue;
         rules.set(r.role, { ...(rules.get(r.role) ?? {}), [r.page]: r.level });
       }
   } catch {
@@ -39,7 +39,7 @@ export async function pageAccessFor(user: { id: string; role: string }): Promise
   if (user.role === "officer") return {};
   const rules = await allRules();
   // Pages that are hidden until opened (e.g. the Warranty Manual) start hidden.
-  const defaults = Object.fromEntries(PAGES.filter((p) => p.defaultLevel && p.defaultLevel !== "edit").map((p) => [p.key, p.defaultLevel!]));
+  const defaults = Object.fromEntries(PAGES.filter((p) => defaultLevelOf(p.key, user.role) !== "edit").map((p) => [p.key, defaultLevelOf(p.key, user.role)]));
   const access = { ...defaults, ...(rules.get(user.role) ?? {}), ...(rules.get(`${USER_KEY}${user.id}`) ?? {}) };
   // Only what is not "edit" matters (no rule = "edit").
   return Object.fromEntries(Object.entries(access).filter(([, l]) => l !== "edit"));

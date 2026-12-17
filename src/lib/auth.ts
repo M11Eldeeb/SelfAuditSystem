@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { currentView } from "@/lib/view-as";
 import type { Database, UserRole } from "@/lib/supabase/types";
-import { levelOf, type PageAccess } from "@/lib/page-access";
+import { CX_ROLE, cxOpenablePages, levelOf, pageKeyOf, type PageAccess } from "@/lib/page-access";
 import { pageAccessFor, requestPath } from "@/lib/page-access-server";
 
 /**
@@ -25,6 +25,8 @@ export type CurrentUser = Database["public"]["Tables"]["self_audit_users"]["Row"
   pageAccess?: PageAccess;
   /** This page is view only for the role (set by the warranty officers): changes are refused. */
   pageViewOnly?: boolean;
+  /** A complaints team member on a warranty officer's page opened to the team (view only; their own menu). */
+  cxViewer?: boolean;
 };
 
 /**
@@ -100,6 +102,18 @@ function viewAs(user: CurrentUser, role: UserRole): CurrentUser | null {
 }
 
 /**
+ * The complaints team on a warranty officer's page the officers opened to it (Page access): view only, every branch.
+ * Any other officer page (Home, settings, ...) is not theirs.
+ */
+async function cxView(user: CurrentUser): Promise<CurrentUser | null> {
+  if (user.role !== CX_ROLE) return null;
+  const path = await requestPath();
+  const key = path ? pageKeyOf(path) : null;
+  if (!path || !key || !cxOpenablePages().some((p) => p.key === key) || levelOf(user.pageAccess, path) === "hidden") return null;
+  return { ...user, role: "officer", viewOnly: true, cxViewer: true };
+}
+
+/**
  * A view-only user reached a Server Action that changes something: nothing is done - they are sent back to the page
  * they were on, which shows the "view only" notice.
  */
@@ -131,7 +145,7 @@ async function resolve(roles: UserRole[], allowViewOnlyActions: boolean): Promis
     return user;
   }
   for (const role of roles) {
-    const view = viewAs(user, role);
+    const view = viewAs(user, role) ?? (role === "officer" ? await cxView(user) : null);
     if (view) {
       if (!allowViewOnlyActions && (await inServerAction())) await refuseChange();
       return view;

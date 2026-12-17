@@ -65,11 +65,21 @@ export const ACCESS_ROLES: { role: string; label: string; pages: string[] }[] = 
   { role: "quality_supervisor", label: "Quality supervisor", pages: ["quality-control"] },
   { role: "claims_reviewer", label: "Claims reviewer", pages: ["technician-claims", MANUAL_PAGE] },
   { role: "data_analyst", label: "Data analyst", pages: ["sub-dealer", MANUAL_PAGE] },
-  { role: "complaints_team", label: "Complaints team", pages: ["complaint-cases", MANUAL_PAGE] },
+  { role: "complaints_team", label: "Complaints team", pages: ["complaint-cases", MANUAL_PAGE, "dashboard", "msi", "workshop-kpi", "query", "audits", "warranty-room", "sub-dealer", "reconciliation", "technician-claims", "rejected-claims", "warranty-activations", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "quality-control"] },
 ];
 
-/** The level of a page when nothing is set for it. */
-export function defaultLevelOf(key: string): PageLevel {
+/**
+ * The complaints team has its own area (/cx) and nothing else until the officers open a page to it here: then it opens the
+ * warranty officer's page (/admin/...) for every branch, view only, and the page is in its menu.
+ */
+export const CX_ROLE = "complaints_team";
+export const CX_OWN_PAGES = ["complaint-cases", MANUAL_PAGE];
+export const cxOpenablePages = () => PAGES.filter((p) => ACCESS_ROLES.find((r) => r.role === CX_ROLE)!.pages.includes(p.key) && !CX_OWN_PAGES.includes(p.key));
+export const cxPageHref = (key: string) => `/admin/${key}`;
+
+/** The level of a page when nothing is set for it (`role`: the complaints team starts with its own pages only). */
+export function defaultLevelOf(key: string, role?: string): PageLevel {
+  if (role === CX_ROLE && key !== "complaint-cases") return "hidden";
   return PAGES.find((p) => p.key === key)?.defaultLevel ?? "edit";
 }
 
