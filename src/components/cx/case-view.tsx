@@ -9,6 +9,7 @@ import { TechClaimFileGallery } from "@/components/tech-claims/file-gallery";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
 import { startDownload } from "@/lib/downloads/manager";
 import { DueBadge } from "./due-badge";
+import { AuditDocumentsPanel, type AuditDoc } from "@/components/audit-documents-panel";
 
 const BASE = "/api/cx/file";
 const EVENT_LABEL: Record<string, string> = {
@@ -122,7 +123,24 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
       files.map((f) => ({ url: `${BASE}/${f.id}?download=1`, name: f.name })),
     );
 
-  return (
+  // The complaints team sees the documents as the officer does in the self audit: large, on the right, in order.
+  const panelDocs: AuditDoc[] = wips.flatMap((w) =>
+    w.docs.flatMap((d): AuditDoc[] => {
+      const list = files.filter((f) => f.wip === w.wip && f.doc_key === d);
+      const label = `WIP ${w.wip} · ${cxDocLabel(d)}`;
+      if (!list.length) return [{ id: `${w.wip}-${d}`, label, status: "missing" as const }];
+      return list.map((f, i) => ({
+        id: f.id,
+        label: list.length > 1 ? `${label} ${i + 1}` : label,
+        sub: fmtWhen(f.created_at),
+        status: "ok" as const,
+        url: `${BASE}/${f.id}`,
+        kind: f.mime_type.startsWith("image/") ? ("image" as const) : f.mime_type === "application/pdf" ? ("pdf" as const) : f.mime_type.startsWith("video/") ? ("video" as const) : ("other" as const),
+      }));
+    }),
+  );
+
+  const body = (
     <div className="space-y-4">
       <section className="space-y-3 rounded-2xl bg-white p-5 ring-1 ring-black/[0.06]">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -219,7 +237,7 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
                       </div>
                       {mine && <AddButtons onFiles={(fl) => upload(w.wip, d, fl)} />}
                     </div>
-                    {list.length > 0 && (
+                    {list.length > 0 && mode === "advisor" && (
                       <TechClaimFileGallery
                         files={list.map((f) => ({
                           id: f.id,
@@ -413,6 +431,16 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
           ))}
         </ol>
       </section>
+    </div>
+  );
+
+  if (mode !== "team") return body;
+  return (
+    <div className="relative left-1/2 grid w-[min(88rem,calc(100vw-var(--sidebar-w,0px)-2rem))] -translate-x-1/2 gap-6 lg:grid-cols-[minmax(0,1fr)_460px]">
+      <div className="min-w-0">{body}</div>
+      <div className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pr-1">
+        <AuditDocumentsPanel docs={panelDocs} />
+      </div>
     </div>
   );
 }

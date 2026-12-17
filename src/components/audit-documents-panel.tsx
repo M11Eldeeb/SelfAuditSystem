@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export type AuditDoc = { id: string; label: string; status: "ok" | "removed" | "missing"; url?: string; kind?: "image" | "pdf" | "other" };
+export type AuditDoc = { id: string; label: string; status: "ok" | "removed" | "missing"; url?: string; kind?: "image" | "pdf" | "video" | "other"; /** Small grey line under the label (e.g. who uploaded it and when). */ sub?: string };
 
 const LENS = 170;
 const ZOOM = 2.6;
@@ -100,12 +100,15 @@ export function AuditDocumentsPanel({ docs }: { docs: AuditDoc[] }) {
           {/* No "Open" link here: a photo opens full size on click, and the file-type fallback below has its own link. */}
           <figcaption className="text-xs">
             <span className="font-semibold text-neutral-800">{d.label}</span>
+            {d.sub && <span className="ms-1.5 text-neutral-500">{d.sub}</span>}
           </figcaption>
           {d.status === "ok" && d.url ? (
             d.kind === "image" ? (
               <Magnifier src={d.url} alt={d.label} onOpen={() => setFull(d)} />
             ) : d.kind === "pdf" ? (
               <PdfPages url={d.url} label={d.label} onOpen={(src) => setFull({ ...d, url: src })} />
+            ) : d.kind === "video" ? (
+              <video src={d.url} controls preload="metadata" className="w-full rounded-lg bg-black" />
             ) : (
               <a href={d.url} target="_blank" rel="noreferrer" className="block rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 hover:bg-blue-100">
                 Open file
