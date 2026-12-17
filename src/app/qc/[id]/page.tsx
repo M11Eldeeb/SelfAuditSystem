@@ -21,6 +21,7 @@ export default async function QcRecordPage({ params }: { params: Promise<{ id: s
         qc.status === "failed" ? (
           <QcRetestForm
             checkId={qc.id}
+            model={qc.model}
             options={await options}
             lastTechnicians={qc.tests[qc.tests.length - 1]?.technicians ?? []}
             repairType={qc.repair_type}

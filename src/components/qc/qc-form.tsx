@@ -54,8 +54,11 @@ function QcHints({ model }: { model: string }) {
       live = false;
     };
   }, [model]);
-  const list = hints && hints.model === model ? hints.list : [];
-  if (!model || !list.length) return null;
+  const loaded = !!hints && hints.model === model;
+  const list = loaded ? hints.list : [];
+  if (!model) return <p className="rounded-xl bg-amber-50/60 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">💡 Choose the vehicle model to see the common items to check.</p>;
+  if (!loaded) return null;
+  if (!list.length) return <p className="rounded-xl bg-neutral-50 px-3 py-2 text-sm text-neutral-500 ring-1 ring-neutral-200">💡 No common items listed for the {model} yet.</p>;
   return (
     <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
       <div className="text-sm font-bold text-amber-950">💡 Common items to check on the {model}</div>
@@ -691,8 +694,11 @@ export function QcRetestForm({
   repairType,
   lastChecklist,
   draft,
+  model,
 }: {
   checkId: string;
+  /** The vehicle model of the QC (for the common items to check). */
+  model?: string | null;
   options: QcFormOptions;
   lastTechnicians: QcTechnician[];
   repairType: string | null;
@@ -771,6 +777,7 @@ export function QcRetestForm({
         </div>
       )}
       <Section n={1} title="Test again">
+        {model && <QcHints model={model} />}
         <Field title="Technician(s) who did the rework *" hint="Change it if the workshop gave the job to another technician.">
           <TechnicianPicker options={options.technicians} value={technicians} onChange={setTechnicians} />
         </Field>
