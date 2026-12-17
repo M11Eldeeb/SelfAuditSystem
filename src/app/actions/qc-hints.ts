@@ -72,3 +72,20 @@ export async function setQcHintPart(part: string, show: boolean, label?: string)
   revalidatePath("/admin/quality-control/hints");
   return {};
 }
+
+/** Show / stop showing several parts at once (the texts already written are kept). */
+export async function setQcHintParts(parts: string[], show: boolean): Promise<{ error?: string }> {
+  const user = await officer();
+  if (user.viewOnly || user.viewedBy) return { error: "View only." };
+  const names = [...new Set((Array.isArray(parts) ? parts : []).map((p) => String(p ?? "").trim().toUpperCase().slice(0, 200)).filter(Boolean))].slice(0, 2000);
+  if (!names.length) return {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const table = (createAdminClient() as any).from("self_audit_qc_hint_parts");
+  const by = user.full_name ?? user.email;
+  const { error } = show
+    ? await table.upsert(names.map((part_name) => ({ part_name, added_by_name: by })), { onConflict: "part_name", ignoreDuplicates: true })
+    : await table.delete().in("part_name", names);
+  if (error) return { error: error.message };
+  revalidatePath("/admin/quality-control/hints");
+  return {};
+}
