@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { setQcHintPart, setQcHintParts, type QcHintCandidate } from "@/app/actions/qc-hints";
-import { hintKind, type HintKind } from "@/lib/qc/hint-kinds";
+import { hintKind, isSafety, type HintKind } from "@/lib/qc/hint-kinds";
 
 const PAGE = 100;
-const TABS: { key: HintKind | "picked" | "all"; label: string; note: string }[] = [
+const TABS: { key: HintKind | "safety" | "picked" | "all"; label: string; note: string }[] = [
+  { key: "safety", label: "⚠ Safety critical", note: "Brakes and ABS, steering, suspension and wheel ends, drive shafts, engine / gearbox mounts, fuel leaks, airbags and seat belts, tyres, parking brake - a failure can cause loss of control, a fire or an injury. Most claimed first." },
   { key: "hidden", label: "Hard to trace (suggested)", note: "Mounts, bushings, bearings, seals, hoses, valves, sensors, pumps, drive shafts, turbo / EVAP / cooling parts - things a controller finds only by looking for them." },
   { key: "picked", label: "Ticked", note: "What the controllers can see." },
   { key: "other", label: "Not sorted", note: "Major units and modules (engine, gearbox, compressor, ECU...) and names the first sort did not recognise - check them yourself." },
@@ -18,34 +19,36 @@ export function QcHintPicker({ list: initial, readOnly }: { list: QcHintCandidat
   const [list, setList] = useState(initial);
   const [q, setQ] = useState("");
   const [model, setModel] = useState("");
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("hidden");
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("safety");
   const [min, setMin] = useState(20);
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const safety = useMemo(() => new Set(initial.filter((p) => isSafety(p.part)).map((p) => p.part)), [initial]);
   const kinds = useMemo(() => new Map(initial.map((p) => [p.part, hintKind(p.part)])), [initial]);
   const models = useMemo(() => [...new Set(initial.flatMap((p) => p.models))].sort(), [initial]);
   const rows = useMemo(() => {
     const words = q.trim().toUpperCase().split(/\s+/).filter(Boolean);
     return list.filter(
       (p) =>
-        (tab === "all" || (tab === "picked" ? p.picked : kinds.get(p.part) === tab)) &&
+        (tab === "all" || (tab === "picked" ? p.picked : tab === "safety" ? safety.has(p.part) : kinds.get(p.part) === tab)) &&
         (tab === "picked" || p.claims >= min) &&
         (!model || p.models.includes(model)) &&
         words.every((w) => p.part.includes(w) || p.label.toUpperCase().includes(w)),
     );
-  }, [list, q, model, tab, min, kinds]);
+  }, [list, q, model, tab, min, kinds, safety]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { hidden: 0, easy: 0, other: 0, all: 0, picked: 0 };
+    const c: Record<string, number> = { safety: 0, hidden: 0, easy: 0, other: 0, all: 0, picked: 0 };
     for (const p of list) {
       if (p.picked) c.picked++;
       if (p.claims < min) continue;
       c.all++;
+      if (safety.has(p.part)) c.safety++;
       c[kinds.get(p.part) ?? "other"]++;
     }
     return c;
-  }, [list, min, kinds]);
+  }, [list, min, kinds, safety]);
   const pickedCount = list.filter((p) => p.picked).length;
 
   async function save(p: QcHintCandidate, picked: boolean, label: string) {
@@ -153,7 +156,14 @@ function Row({ p, busy, readOnly, onSave }: { p: QcHintCandidate; busy: boolean;
       <td className="px-3 py-1.5">
         <input type="checkbox" checked={p.picked} disabled={busy || readOnly} onChange={(e) => onSave(p, e.target.checked, label)} className="h-4 w-4" aria-label={`Show ${p.part}`} />
       </td>
-      <td className="px-3 py-1.5 font-medium text-neutral-900">{p.part}</td>
+      <td className="px-3 py-1.5 font-medium text-neutral-900">
+        {isSafety(p.part) && (
+          <span className="me-1.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700" title="Safety critical">
+            ⚠ SAFETY
+          </span>
+        )}
+        {p.part}
+      </td>
       <td className="px-3 py-1.5 text-right tabular-nums text-neutral-600">{p.claims.toLocaleString()}</td>
       <td className="max-w-xs px-3 py-1.5 text-xs text-neutral-500">{p.models.join(", ")}</td>
       <td className="px-3 py-1.5">
