@@ -113,6 +113,8 @@ async function viewing(): Promise<boolean> {
 
 /** Database functions that only read (called with POST). */
 const READS = new Set([
+  "self_audit_qc_hints",
+  "self_audit_qc_part_name_counts",
   "business_town",
   "claims_hash_manifest",
   "claims_main_part_names",

@@ -25,10 +25,12 @@ export async function qcHintsFor(model: string): Promise<{ hints?: QcHint[]; err
   const user = await requireAnyUser();
   if (!["quality_controller", "officer"].includes(user.role)) return { hints: [] };
   if (!model?.trim()) return { hints: [] };
+  // All the ticked parts of the model, sorted here (the database function orders by the wrong column), the 12 most claimed kept.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (createAdminClient() as any).rpc("self_audit_qc_hints", { codes: codesFor(model), lim: 12 });
+  const { data, error } = await (createAdminClient() as any).rpc("self_audit_qc_hints", { codes: codesFor(model), lim: 1000 });
   if (error) return { error: /does not exist|Could not find/i.test(error.message) ? NOT_APPLIED : error.message };
-  return { hints: ((data ?? []) as { part_name: string; label: string | null; claims: number }[]).map((r) => ({ part: r.part_name, label: r.label?.trim() || r.part_name, claims: Number(r.claims) })) };
+  const hints = ((data ?? []) as { part_name: string; label: string | null; claims: number }[]).map((r) => ({ part: r.part_name, label: r.label?.trim() || r.part_name, claims: Number(r.claims) }));
+  return { hints: hints.sort((a, b) => b.claims - a.claims).slice(0, 12) };
 }
 
 async function officer() {

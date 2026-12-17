@@ -45,11 +45,13 @@ function Section({ n, title, children, id }: { n: number; title: string; childre
 /** A row of big buttons to pick one value (no small radio circles or dropdowns on a phone). */
 /** Common items to check on this model: the hidden parts the warranty officers picked, most claimed first. */
 function QcHints({ model }: { model: string }) {
-  const [hints, setHints] = useState<{ model: string; list: QcHint[] } | null>(null);
+  const [hints, setHints] = useState<{ model: string; list: QcHint[]; error?: string } | null>(null);
   useEffect(() => {
     if (!model) return;
     let live = true;
-    qcHintsFor(model).then((r) => live && setHints({ model, list: r.hints ?? [] }));
+    qcHintsFor(model)
+      .then((r) => live && setHints({ model, list: r.hints ?? [], error: r.error }))
+      .catch(() => live && setHints({ model, list: [], error: "Could not load the common items." }));
     return () => {
       live = false;
     };
@@ -58,6 +60,7 @@ function QcHints({ model }: { model: string }) {
   const list = loaded ? hints.list : [];
   if (!model) return <p className="rounded-xl bg-amber-50/60 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">💡 Choose the vehicle model to see the common items to check.</p>;
   if (!loaded) return null;
+  if (hints.error) return <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">💡 {hints.error}</p>;
   if (!list.length) return <p className="rounded-xl bg-neutral-50 px-3 py-2 text-sm text-neutral-500 ring-1 ring-neutral-200">💡 No common items listed for the {model} yet.</p>;
   return (
     <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
