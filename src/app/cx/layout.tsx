@@ -16,7 +16,6 @@ export default async function CxLayout({ children }: { children: ReactNode }) {
         user={user}
         links={[
           { href: "/cx", label: "Complaints" },
-          { href: "/cx/new", label: "New complaint" },
           { href: "/cx/kpi", label: "Lead time KPI" },
           { href: "/cx/manual", label: "Warranty Manual" },
           feedback,
