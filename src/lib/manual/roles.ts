@@ -11,6 +11,9 @@ export const MANUAL_ROLES: { key: string; label: string; roles: string[] }[] = [
   { key: "service_manager", label: "Service manager", roles: ["service_manager", "manager"] },
   { key: "technical", label: "Technical team", roles: ["technical"] },
   { key: "claims_reviewer", label: "Claims reviewer", roles: ["claims_reviewer"] },
+  { key: "complaints_team", label: "Complaints team", roles: ["complaints_team"] },
+  { key: "national_manager", label: "National manager", roles: ["national_manager"] },
+  { key: "data_analyst", label: "Data analyst", roles: ["data_analyst"] },
 ];
 
 export const manualRoleLabel = (key: string | null | undefined) => MANUAL_ROLES.find((r) => r.key === key)?.label ?? "";

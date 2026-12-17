@@ -22,11 +22,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const rights = manualRights(user);
   if (!rights.view) return NextResponse.json({ error: "Not found." }, { status: 404 });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data } = await (createAdminClient() as any).from("self_audit_manuals").select("steps, media, published");
+  const { data } = await (createAdminClient() as any).from("self_audit_manuals").select("*");
   let file: ManualMedia | undefined;
   type Case = { media?: ManualMedia[]; onlyFor?: string[]; body?: string; branches?: Case[] };
-  for (const m of (data ?? []) as { steps: { media?: ManualMedia[]; onlyFor?: string[]; branches?: Case[] }[] | null; media: ManualMedia[] | null; published: boolean }[]) {
+  for (const m of (data ?? []) as { steps: { media?: ManualMedia[]; onlyFor?: string[]; branches?: Case[] }[] | null; media: ManualMedia[] | null; published: boolean; only_for?: string[] | null }[]) {
     if (!m.published && !rights.edit) continue;
+    // A guide for some roles only: the others can't open its files.
+    if (!seesStep({ onlyFor: m.only_for }, user.role, rights.edit)) continue;
     // Files of a step or a case for other roles only are not shown to this person.
     const steps = (m.steps ?? []).filter((s) => seesStep(s, user.role, rights.edit)).map((s) => ({ ...s, branches: visibleBranches(s.branches, user.role, rights.edit) }));
     // A file for some roles only: the others can't open it.

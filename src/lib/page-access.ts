@@ -46,16 +46,17 @@ export const PAGES: PageDef[] = [
   { key: "card-reader", label: "Card Reader", group: "Service", patterns: ["*/card-reader"] },
   { key: "customer-queue", label: "Customer Queue", group: "Service", patterns: ["/queue"] },
   { key: "quality-control", label: "Quality Control", group: "Quality", patterns: ["*/quality-control", "/qc", "/qs"] },
+  { key: "complaint-cases", label: "Complaint cases (complaints team, advisors)", group: "Service", patterns: ["/cx", "/complaint"] },
 ];
 
 /** The roles the officers set access for (each with the pages its menu has today). */
 export const ACCESS_ROLES: { role: string; label: string; pages: string[] }[] = [
   { role: "manager", label: "Manager", pages: ["dashboard", "msi", "workshop-kpi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
   { role: "national_manager", label: "National manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "sub-dealer", "documents", "complaints", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE] },
-  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue", MANUAL_PAGE, "warranty-activations"] },
-  { role: "service_manager", label: "Service manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE, "warranty-activations"] },
-  { role: "service_advisor", label: "Service advisor", pages: ["dashboard", "msi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },
-  { role: "queue_user", label: "Queue user (advisors, reception)", pages: ["dashboard", "msi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE] },
+  { role: "branch_admin", label: "Branch admin", pages: ["dashboard", "workshop-kpi", "audits", "warranty-room", "technician-claims", "rejected-claims", "technical-inquiries", "documents", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", "customer-queue", MANUAL_PAGE, "warranty-activations", "complaint-cases"] },
+  { role: "service_manager", label: "Service manager", pages: ["dashboard", "msi", "workshop-kpi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "customer-queue", MANUAL_PAGE, "warranty-activations", "complaint-cases"] },
+  { role: "service_advisor", label: "Service advisor", pages: ["dashboard", "msi", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE, "complaint-cases"] },
+  { role: "queue_user", label: "Queue user (advisors, reception)", pages: ["dashboard", "msi", "query", "complaints", "vor-parts", "open-wips", "maintenance-schedule", "courtesy-cars", "card-reader", "customer-queue", MANUAL_PAGE, "complaint-cases"] },
   { role: "technical", label: "Technical team", pages: ["technical-inquiries", "documents", "maintenance-schedule", MANUAL_PAGE] },
   { role: "workshop_supervisor", label: "Workshop supervisor", pages: ["dashboard", "workshop-kpi", "audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars", "quality-control", MANUAL_PAGE] },
   { role: "team_leader", label: "Team leader", pages: ["audits", "technical-inquiries", "documents", "open-wips", "maintenance-schedule", "courtesy-cars", MANUAL_PAGE] },
@@ -64,6 +65,7 @@ export const ACCESS_ROLES: { role: string; label: string; pages: string[] }[] = 
   { role: "quality_supervisor", label: "Quality supervisor", pages: ["quality-control"] },
   { role: "claims_reviewer", label: "Claims reviewer", pages: ["technician-claims", MANUAL_PAGE] },
   { role: "data_analyst", label: "Data analyst", pages: ["sub-dealer", MANUAL_PAGE] },
+  { role: "complaints_team", label: "Complaints team", pages: ["complaint-cases", MANUAL_PAGE] },
 ];
 
 /** The level of a page when nothing is set for it. */

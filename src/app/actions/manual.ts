@@ -46,11 +46,13 @@ export type Manual = {
   steps: ManualStep[];
   media: ManualMedia[];
   published: boolean;
+  /** Who sees the guide (MANUAL_ROLES keys); empty: everyone the manual is open to. */
+  onlyFor: string[];
   createdBy: string | null;
   updatedBy: string | null;
   updatedAt: string;
 };
-export type ManualListItem = Pick<Manual, "id" | "title" | "category" | "summary" | "published" | "updatedBy" | "updatedAt"> & { steps: number; videos: number; photos: number };
+export type ManualListItem = Pick<Manual, "id" | "title" | "category" | "summary" | "published" | "updatedBy" | "updatedAt" | "onlyFor"> & { steps: number; videos: number; photos: number };
 export type ManualInput = Omit<Manual, "createdBy" | "updatedBy" | "updatedAt" | "id"> & { id?: string };
 
 type Row = {
@@ -62,6 +64,7 @@ type Row = {
   steps: ManualStep[] | null;
   media: ManualMedia[] | null;
   published: boolean;
+  only_for?: string[] | null;
   created_by_name: string | null;
   updated_by_name: string | null;
   updated_at: string;
@@ -73,6 +76,9 @@ async function rights() {
 }
 
 const missing = (m: string) => /relation|does not exist|schema cache/i.test(m);
+// "Who sees this guide" needs migration 0235 (the only_for column).
+const noAudience = (m: string) => /only_for/i.test(m);
+const AUDIENCE_MSG = "Choosing who sees a guide needs migration 0235 first.";
 const allMedia = allManualMedia;
 
 export async function getManualList(): Promise<{ items: ManualListItem[]; canEdit: boolean; error?: string }> {
@@ -81,8 +87,8 @@ export async function getManualList(): Promise<{ items: ManualListItem[]; canEdi
   const { data, error } = await manuals().select("*").order("category").order("title");
   if (error) return { items: [], canEdit: r.edit, error: missing(error.message) ? "The Warranty Manual needs migration 0227 first." : error.message };
   const items = ((data ?? []) as Row[])
-    // Drafts only for the people who write.
-    .filter((m) => m.published || r.edit)
+    // Drafts only for the people who write; a guide for some roles only, only for them.
+    .filter((m) => (m.published || r.edit) && seesStep({ onlyFor: m.only_for }, r.user.role, r.edit))
     .map((m) => {
       const media = allMedia(m);
       return {
@@ -91,6 +97,7 @@ export async function getManualList(): Promise<{ items: ManualListItem[]; canEdi
         category: m.category,
         summary: m.summary ?? "",
         published: m.published,
+        onlyFor: m.only_for ?? [],
         updatedBy: m.updated_by_name,
         updatedAt: m.updated_at,
         steps: (m.steps ?? []).length,
@@ -108,7 +115,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
   const { data, error } = await manuals().select("*").eq("id", id).maybeSingle();
   if (error) return { error: error.message };
   const m = data as Row | null;
-  if (!m || (!m.published && !r.edit)) return { error: "This guide is not there any more." };
+  if (!m || (!m.published && !r.edit) || !seesStep({ onlyFor: m.only_for }, r.user.role, r.edit)) return { error: "This guide is not there any more." };
   // A file for some roles only is left out for the others.
   const withUrl = (list: ManualMedia[] | null) => (list ?? []).filter((x) => seesStep(x, r.user.role, r.edit)).map((x) => ({ ...x, url: `/api/manual/file/${encodeURIComponent(x.id)}` }));
   // Cases for other roles only lose their details (every level).
@@ -128,6 +135,7 @@ export async function getManual(id: string): Promise<{ manual?: Manual; error?: 
       ),
       media: withUrl(m.media),
       published: m.published,
+      onlyFor: m.only_for ?? [],
       createdBy: m.created_by_name,
       updatedBy: m.updated_by_name,
       updatedAt: m.updated_at,
@@ -212,6 +220,7 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
     steps,
     media: cleanMedia(input.media),
     published: !!input.published,
+    only_for: [...new Set((Array.isArray(input.onlyFor) ? input.onlyFor : []).map(String).filter((k) => ROLE_KEYS.has(k)))],
     updated_by_name: r.user.full_name || r.user.email,
     updated_at: new Date().toISOString(),
   };
@@ -228,14 +237,14 @@ export async function saveManual(input: ManualInput): Promise<{ id?: string; err
 
   if (input.id && old) {
     const { error } = await manuals().update(row).eq("id", input.id);
-    if (error) return { error: error.message };
+    if (error) return { error: noAudience(error.message) ? AUDIENCE_MSG : error.message };
     // Files taken out of the guide go to the Drive trash (recoverable there for 30 days).
     const keep = new Set(allMedia(row).map((x) => x.id));
     await trash(allMedia(old).map((x) => x.id).filter((id) => !keep.has(id)));
     return { id: input.id };
   }
   const { data, error } = await manuals().insert({ ...row, created_by_name: row.updated_by_name }).select("id").single();
-  if (error) return { error: missing(error.message) ? "The Warranty Manual needs migration 0227 first." : error.message };
+  if (error) return { error: noAudience(error.message) ? AUDIENCE_MSG : missing(error.message) ? "The Warranty Manual needs migration 0227 first." : error.message };
   return { id: (data as { id: string }).id };
 }
 

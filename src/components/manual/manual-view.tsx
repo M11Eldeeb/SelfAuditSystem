@@ -52,7 +52,7 @@ const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? c
 const isHtml = (f: File) => f.type === "text/html" || /\.html?$/i.test(f.name);
 const kindOf = (f: File): ManualMedia["kind"] => (f.type.startsWith("image/") ? "image" : f.type.startsWith("video/") ? "video" : isHtml(f) ? "html" : "file");
 
-const EMPTY: ManualInput = { title: "", category: "Claims", summary: "", requirements: [""], steps: [{ id: "s1", title: "", body: "", media: [] }], media: [], published: false };
+const EMPTY: ManualInput = { title: "", category: "Claims", summary: "", requirements: [""], steps: [{ id: "s1", title: "", body: "", media: [] }], media: [], published: false, onlyFor: [] };
 
 /** The Warranty Manual: guides by category, a reader, and (for the people who write it) an editor. */
 export function ManualView() {
@@ -151,6 +151,7 @@ export function ManualView() {
                   <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#c4121a]">
                     {i.category}
                     {!i.published && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 normal-case">Draft</span>}
+                    {list.canEdit && i.onlyFor?.length > 0 && <span title={`Only ${i.onlyFor.map(manualRoleLabel).join(", ")}`} className="rounded bg-[#c4121a] px-1.5 py-0.5 text-white normal-case">🔒 {i.onlyFor.length === 1 ? manualRoleLabel(i.onlyFor[0]) : `${i.onlyFor.length} roles`}</span>}
                   </div>
                   <div dir="auto" className="mt-1 text-[15px] font-semibold text-[#1d1d1f]">{i.title}</div>
                   {i.summary && <p dir="auto" className="mt-1 line-clamp-2 text-[13px] text-[#6e6e73]">{i.summary}</p>}
@@ -314,6 +315,7 @@ function Reader({ manual: m, canEdit, onBack, onEdit }: { manual: Manual; canEdi
         <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#c4121a]">
           {m.category}
           {!m.published && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 normal-case">Draft - only the people who write the manual see it</span>}
+          {m.onlyFor?.length > 0 && <span className="rounded bg-[#c4121a] px-1.5 py-0.5 text-white normal-case">🔒 Only {m.onlyFor.map(manualRoleLabel).join(", ")}</span>}
         </div>
         <h1 dir="auto" className="mt-1 text-2xl font-bold tracking-tight text-[#1d1d1f]">{m.title}</h1>
         {m.summary && <p dir="auto" className="mt-2 whitespace-pre-wrap text-[15px] text-[#3a3a3c]"><RichText text={m.summary} /></p>}
@@ -1033,6 +1035,28 @@ function Editor({ initial, categories, onClose }: { initial: ManualInput; catego
         <button type="button" onClick={() => set({ steps: [...m.steps, { id: newId(), title: "", body: "", media: [] }] })} className="rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-[13px] font-semibold text-neutral-700 hover:bg-white">
           + Add step
         </button>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
+        <div className="text-[14px] font-semibold text-[#1d1d1f]">Who sees this guide</div>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" onClick={() => set({ onlyFor: [] })} className={`rounded-full px-3 py-1 text-[12px] font-semibold ring-1 ${!(m.onlyFor ?? []).length ? "bg-neutral-900 text-white ring-neutral-900" : "bg-white text-neutral-700 ring-neutral-300 hover:bg-neutral-50"}`}>
+            Everyone the manual is open to
+          </button>
+          {MANUAL_ROLES.map((r) => {
+            const only = m.onlyFor ?? [];
+            const on = only.includes(r.key);
+            return (
+              <button key={r.key} type="button" onClick={() => set({ onlyFor: on ? only.filter((k) => k !== r.key) : [...only, r.key] })} className={`rounded-full px-3 py-1 text-[12px] font-semibold ring-1 ${on ? "bg-[#c4121a] text-white ring-[#c4121a]" : "bg-white text-neutral-700 ring-neutral-300 hover:bg-neutral-50"}`}>
+                {on ? "✓ " : ""}
+                {r.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[12px] text-[#6e6e73]">
+          {(m.onlyFor ?? []).length ? "Only the roles picked see this guide in the list and can open it (the warranty officers always see every guide)." : "Everyone who has the Warranty Manual (Page access) sees this guide."}
+        </p>
       </section>
 
       <div className="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-2xl bg-white/95 p-3 ring-1 ring-black/[0.08] backdrop-blur">
