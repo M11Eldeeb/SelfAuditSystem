@@ -24,7 +24,10 @@ export const CX_STATUS_LABEL: Record<string, string> = {
 };
 
 /** One WIP of a case: the documents needed, who sends them (default: the case's advisor) and when he submitted them. */
-export type CxRequest = { wip: string; docs: string[]; note?: string; advisorId?: string; submittedAt?: string; reply?: string };
+export type CxRequest = { wip: string; docs: string[]; note?: string; advisorId?: string; submittedAt?: string; reply?: string; /** Documents returned for correction: doc key -> why and when. */ fix?: Record<string, { reason: string; at: string }> };
+
+/** One document the complaints team returns for correction. */
+export type CxFix = { wip: string; doc: string; reason: string };
 export type CxEvent = { at: string; by: string; kind: "created" | "submitted" | "returned" | "closed" | "reopened" | "note"; note?: string };
 
 export const CX_MAX_FILE_BYTES = 500 * 1024 * 1024;

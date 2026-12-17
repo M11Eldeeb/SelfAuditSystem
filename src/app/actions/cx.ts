@@ -7,7 +7,7 @@ import { requireAnyUser, requireRole, type CurrentUser } from "@/lib/auth";
 import { DocsError, getDocsConnection, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, ensureWipSubFolder, renameDriveFile, trashDriveFile } from "@/lib/tech-claims/drive";
 import { siteOrigin } from "@/lib/site-origin";
-import { CX_ALLOWED, CX_DUE_HOURS, CX_MAX_FILES, CX_MAX_FILE_BYTES, assigneeOf, cleanWip, cxDocLabel, isCxDoc, type CxEvent, type CxRequest } from "@/lib/cx/constants";
+import { CX_ALLOWED, CX_DUE_HOURS, CX_MAX_FILES, CX_MAX_FILE_BYTES, assigneeOf, cleanWip, cxDocLabel, isCxDoc, type CxEvent, type CxFix, type CxRequest } from "@/lib/cx/constants";
 import { NOT_APPLIED, canSee, cxDb, isTeam, myWips, notApplied, type CxCase } from "@/lib/cx/server";
 import { mailAdvisor, mailTeam } from "@/lib/cx/mail";
 
@@ -125,12 +125,13 @@ export async function createCxCase(input: NewCxInput): Promise<{ id?: string; er
  * E-mails each person of the case (team member in Cc): the case's advisor gets every WIP, another WIP's advisor only
  * his own WIPs.
  */
-async function mailEveryone(c: CxCase & { branchName: string | null }, returned: boolean, note: string | null, by: CurrentUser, origin: string) {
-  const ids = [...new Set([c.advisor_id, ...c.requests.map((r) => assigneeOf(c, r))].filter((x): x is string => !!x))];
+async function mailEveryone(c: CxCase & { branchName: string | null }, returned: boolean, note: string | null, by: CurrentUser, origin: string, onlyAssignees = false) {
+  // onlyAssignees: the advisors of the WIPs in c.requests only (documents sent back for correction).
+  const ids = [...new Set([...(onlyAssignees ? [] : [c.advisor_id]), ...c.requests.map((r) => assigneeOf(c, r))].filter((x): x is string => !!x))];
   const { data: people } = await cxDb().from("self_audit_users").select("id, full_name, email").in("id", ids);
   const cc = [...new Set([by.email, ...(c.created_by_email ? [c.created_by_email] : [])])];
   for (const p of (people ?? []) as { id: string; full_name: string | null; email: string }[]) {
-    const requests = p.id === c.advisor_id ? c.requests : c.requests.filter((r) => r.advisorId === p.id);
+    const requests = c.requests.filter((r) => assigneeOf(c, r) === p.id || (!onlyAssignees && p.id === c.advisor_id));
     await mailAdvisor({ returned, c: { ...c, requests }, to: p.email, advisorName: p.full_name ?? p.email, cc, note, link: `${origin}/complaint/${c.id}`, by: nameOf(by), userId: by.id });
   }
 }
@@ -233,14 +234,22 @@ export async function submitCxCase(caseId: string, note: string): Promise<{ erro
   const mine = openWips(r.user, r.c);
   if (!mine.length) return { error: "Your WIPs were already submitted." };
   const db = cxDb();
-  const { data: files } = await db.from("self_audit_cx_files").select("wip, doc_key").eq("case_id", caseId);
-  const list = ((files ?? []) as { wip: string; doc_key: string }[]).filter((f) => mine.some((m) => m.wip === f.wip));
+  const { data: files } = await db.from("self_audit_cx_files").select("wip, doc_key, created_at").eq("case_id", caseId);
+  const list = ((files ?? []) as { wip: string; doc_key: string; created_at: string }[]).filter((f) => mine.some((m) => m.wip === f.wip));
   const reply = clip(note, 4000);
   if (!list.length && !reply) return { error: "Attach the documents (or write why they are not available) before submitting." };
   const missing = mine.flatMap((q) => q.docs.filter((d) => !list.some((f) => f.wip === q.wip && f.doc_key === d)).map((d) => `WIP ${q.wip}: ${cxDocLabel(d)}`));
+  // A document sent back for correction needs a file added after it was sent back (or a reply saying why not).
+  const notFixed = mine.flatMap((q) => Object.entries(q.fix ?? {}).filter(([d, f]) => !list.some((x) => x.wip === q.wip && x.doc_key === d && new Date(x.created_at) > new Date(f.at))).map(([d]) => `WIP ${q.wip}: ${cxDocLabel(d)}`));
+  if (notFixed.length && !reply) return { error: `Not corrected yet: ${notFixed.join(", ")}. Add the corrected file, or write in your reply why not.` };
   if (missing.length && !reply) return { error: `Missing: ${missing.join(", ")}. Attach them, or write in your reply why they are not available.` };
   const at = new Date().toISOString();
-  const requests = r.c.requests.map((q) => (mine.some((m) => m.wip === q.wip) ? { ...q, submittedAt: at, ...(reply ? { reply } : {}) } : q));
+  const requests = r.c.requests.map((q) => {
+    if (!mine.some((m) => m.wip === q.wip)) return q;
+    const next: CxRequest = { ...q, submittedAt: at, ...(reply ? { reply } : {}) };
+    delete next.fix;
+    return next;
+  });
   const done = requests.every((q) => q.submittedAt);
   const wipsText = `WIP ${mine.map((m) => m.wip).join(", ")}`;
   const replies = [...new Set(requests.filter((q) => q.reply).map((q) => q.reply!))];
@@ -281,27 +290,46 @@ export async function closeCxCase(caseId: string, note: string): Promise<{ error
   return {};
 }
 
-/** The team returns the case to the advisors with the reason (e-mail to each, the team member in Cc). */
-export async function returnCxCase(caseId: string, note: string): Promise<{ error?: string }> {
+/**
+ * The team returns the case. With `fixes`: only those documents go back for correction (only their WIPs reopen, only
+ * their advisors get the e-mail); without: every WIP goes back to its advisor.
+ */
+export async function returnCxCase(caseId: string, note: string, fixes: CxFix[] = []): Promise<{ error?: string }> {
   const r = await caseFor(caseId, false);
   if ("error" in r) return r;
   const why = clip(note, 2000);
-  if (!why) return { error: "Write what is missing or wrong." };
+  const at = new Date().toISOString();
+  const marks = fixes
+    .map((f) => ({ wip: String(f.wip), doc: String(f.doc), reason: clip(f.reason, 500) || why }))
+    .filter((f) => r.c.requests.some((q) => q.wip === f.wip) && isCxDoc(f.doc));
+  if (fixes.length && marks.length !== fixes.length) return { error: "A marked document is not in this case - reload the page." };
+  if (marks.some((m) => !m.reason)) return { error: "Write why each marked document must be corrected." };
+  if (!marks.length && !why) return { error: "Write what is missing or wrong." };
   const db = cxDb();
-  const requests = r.c.requests.map((q) => {
-    const rest = { ...q };
+  const requests: CxRequest[] = r.c.requests.map((q) => {
+    const mine = marks.filter((m) => m.wip === q.wip);
+    if (marks.length && !mine.length) return q; // not returned: stays as it is
+    const rest: CxRequest = { ...q };
     delete rest.submittedAt;
+    if (mine.length) {
+      rest.fix = Object.fromEntries(mine.map((m) => [m.doc, { reason: m.reason, at }]));
+      // A document asked again that was not requested before (e.g. "Other") becomes requested.
+      rest.docs = [...new Set([...q.docs, ...mine.map((m) => m.doc)])];
+    } else delete rest.fix;
     return rest;
   });
+  const what = marks.length ? marks.map((m) => `WIP ${m.wip} · ${cxDocLabel(m.doc)}: ${m.reason}`).join("\n") + (why && marks.every((m) => m.reason !== why) ? `\n${why}` : "") : why;
   const { error } = await db
     .from("self_audit_cx_cases")
-    .update({ status: "with_advisor", requests, returned_count: (r.c.returned_count ?? 0) + 1, closed_at: null, closed_by_name: null, events: [...(r.c.events ?? []), event(r.user, r.c.status === "closed" ? "reopened" : "returned", why)] })
+    .update({ status: "with_advisor", requests, returned_count: (r.c.returned_count ?? 0) + 1, closed_at: null, closed_by_name: null, events: [...(r.c.events ?? []), event(r.user, r.c.status === "closed" ? "reopened" : "returned", what)] })
     .eq("id", caseId);
   if (error) return { error: error.message };
   const { data: branch } = await db.from("self_audit_branches").select("name").eq("id", r.c.branch_id).maybeSingle();
-  const c = { ...r.c, requests, branchName: branch?.name ?? null };
+  // The e-mail: only the WIPs sent back (and only to their advisors when documents were marked).
+  const back = marks.length ? requests.filter((q) => marks.some((m) => m.wip === q.wip)) : requests;
+  const c = { ...r.c, requests: back, branchName: branch?.name ?? null };
   const origin = await siteOrigin();
-  after(() => mailEveryone(c, true, why, r.user, origin));
+  after(() => mailEveryone(c, true, why || null, r.user, origin, marks.length > 0));
   revalidatePath(`/cx/${caseId}`);
   revalidatePath("/cx");
   return {};

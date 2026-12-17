@@ -36,6 +36,9 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [reply, setReply] = useState(c.advisor_note ?? "");
   const [note, setNote] = useState("");
+  // Documents the team marks for correction: "wip|doc" -> why.
+  const [marks, setMarks] = useState<Record<string, string>>({});
+  const markCount = Object.keys(marks).length;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
@@ -132,7 +135,7 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
       return list.map((f, i) => ({
         id: f.id,
         label: list.length > 1 ? `${label} ${i + 1}` : label,
-        sub: fmtWhen(f.created_at),
+        sub: `${fmtWhen(f.created_at)}${w.fix?.[d] ? (new Date(f.created_at) > new Date(w.fix[d].at) ? " · corrected" : " · sent back for correction") : ""}`,
         status: "ok" as const,
         url: `${BASE}/${f.id}`,
         kind: f.mime_type.startsWith("image/") ? ("image" as const) : f.mime_type === "application/pdf" ? ("pdf" as const) : f.mime_type.startsWith("video/") ? ("video" as const) : ("other" as const),
@@ -227,8 +230,11 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
               )}
               {w.docs.map((d) => {
                 const list = files.filter((f) => f.wip === w.wip && f.doc_key === d);
+                const fix = w.fix?.[d];
+                const markKey = `${w.wip}|${d}`;
+                const marked = markKey in marks;
                 return (
-                  <div key={d} className="space-y-2 rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.04]">
+                  <div key={d} className={`space-y-2 rounded-xl p-3 ring-1 ${fix || marked ? "bg-red-50/60 ring-red-200" : "bg-neutral-50 ring-black/[0.04]"}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-semibold text-neutral-800">
                         {list.length ? "✓ " : ""}
@@ -236,7 +242,39 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
                         <span className="ms-2 text-xs font-normal text-neutral-500">{list.length ? `${list.length} file${list.length === 1 ? "" : "s"}` : "nothing yet"}</span>
                       </div>
                       {mine && <AddButtons onFiles={(fl) => upload(w.wip, d, fl)} />}
+                      {mode === "team" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMarks((m) => {
+                              const next = { ...m };
+                              if (marked) delete next[markKey];
+                              else next[markKey] = "";
+                              return next;
+                            })
+                          }
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ${marked ? "bg-red-600 text-white ring-red-600" : "bg-white text-red-700 ring-red-200 hover:bg-red-50"}`}
+                        >
+                          {marked ? "✓ Marked for correction" : "Needs correction"}
+                        </button>
+                      )}
                     </div>
+                    {fix && (
+                      <div className="rounded-lg bg-white px-3 py-2 text-sm text-red-800 ring-1 ring-red-200">
+                        <b>{mode === "advisor" ? "Correct this document:" : "Sent back for correction:"}</b> <span dir="auto">{fix.reason}</span>
+                        <span className="ms-1 text-xs text-red-600/80">({fmtWhen(fix.at)})</span>
+                      </div>
+                    )}
+                    {marked && (
+                      <input
+                        autoFocus
+                        dir="auto"
+                        value={marks[markKey]}
+                        onChange={(e) => setMarks((m) => ({ ...m, [markKey]: e.target.value }))}
+                        placeholder="What is wrong / what to correct"
+                        className="w-full rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm"
+                      />
+                    )}
                     {list.length > 0 && mode === "advisor" && (
                       <TechClaimFileGallery
                         files={list.map((f) => ({
@@ -358,7 +396,7 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
       {mode === "team" && (
         <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
           <label className="block text-sm font-semibold text-neutral-800" htmlFor="cx-note">
-            {c.status === "closed" ? "Reopen: why it goes back to the advisor" : "Note (required to return; optional to close)"}
+            {c.status === "closed" ? "Reopen: why it goes back to the advisor" : markCount ? "Note to the advisor (optional - each marked document has its own reason)" : "Note (required to return all; optional to close). To send back only some documents, press Needs correction on them."}
           </label>
           <textarea id="cx-note" dir="auto" rows={3} value={note} onChange={(e) => setNote(e.target.value)} className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-[15px]" />
           <div className="flex flex-wrap justify-end gap-2">
@@ -378,17 +416,34 @@ export function CxCaseView({ c, mode, me }: { c: CxCaseFull; mode: "team" | "adv
             </button>
             <button
               type="button"
-              disabled={!!busy || !note.trim()}
+              disabled={!!busy || (markCount ? Object.values(marks).some((v) => !v.trim()) && !note.trim() : !note.trim())}
               onClick={() =>
                 run(
                   "return",
-                  () => returnCxCase(c.id, note),
-                  () => setNote(""),
+                  () =>
+                    returnCxCase(
+                      c.id,
+                      note,
+                      Object.entries(marks).map(([k, reason]) => {
+                        const [wip, doc] = k.split("|");
+                        return { wip, doc, reason };
+                      }),
+                    ),
+                  () => {
+                    setNote("");
+                    setMarks({});
+                  },
                 )
               }
               className="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50"
             >
-              {busy === "return" ? "Returning..." : c.status === "closed" ? "Reopen and return" : "Return to the advisor"}
+              {busy === "return"
+                ? "Returning..."
+                : markCount
+                  ? `Return ${markCount} document${markCount === 1 ? "" : "s"} for correction`
+                  : c.status === "closed"
+                    ? "Reopen and return all"
+                    : "Return all to the advisor"}
             </button>
             {c.status !== "closed" && (
               <button

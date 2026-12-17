@@ -18,7 +18,7 @@ function html(o: { heading: string; intro: string; c: CaseInfo; note?: string | 
     ["Answer by", fmtWhen(o.c.due_at)],
   ].filter(([, v]) => v);
   const reqs = o.c.requests
-    .map((r) => `<tr><td style="padding:6px 10px;border-top:1px solid #eee;font-weight:700;white-space:nowrap">WIP ${esc(r.wip)}</td><td style="padding:6px 10px;border-top:1px solid #eee">${esc(r.docs.map(cxDocLabel).join(", ") || "-")}${r.note ? `<br><span style="color:#6e6e73">${esc(r.note)}</span>` : ""}</td></tr>`)
+    .map((r) => `<tr><td style="padding:6px 10px;border-top:1px solid #eee;font-weight:700;white-space:nowrap">WIP ${esc(r.wip)}</td><td style="padding:6px 10px;border-top:1px solid #eee">${r.fix && Object.keys(r.fix).length ? Object.entries(r.fix).map(([d, f]) => `<b style="color:#c4121a">To correct - ${esc(cxDocLabel(d))}:</b> ${esc(f.reason)}`).join("<br>") : `${esc(r.docs.map(cxDocLabel).join(", ") || "-")}${r.note ? `<br><span style="color:#6e6e73">${esc(r.note)}</span>` : ""}`}</td></tr>`)
     .join("");
   return `<div style="background:#f5f5f7;padding:24px 12px;font-family:Segoe UI,Arial,sans-serif;color:#1d1d1f">
 <table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border-collapse:collapse">
@@ -49,7 +49,7 @@ export async function mailAdvisor(o: { returned: boolean; c: CaseInfo; to: strin
   const intro = o.returned
     ? `Dear ${esc(first)},<br>The complaint below was <b>returned</b> to you. Please read the note, add what is missing and submit it again in the portal.`
     : `Dear ${esc(first)},<br>We received the customer complaint below. Please open it in the portal, attach the documents requested for each WIP (photos with the camera or files) and write your reply.`;
-  const text = `${o.returned ? "Returned complaint" : "New customer complaint"} ${o.c.case_no}\nAnswer by: ${fmtWhen(o.c.due_at)}\n${o.c.requests.map((r) => `WIP ${r.wip}: ${r.docs.map(cxDocLabel).join(", ")}`).join("\n")}\n${o.note ? `\nNote: ${o.note}\n` : ""}\nOpen in the portal: ${o.link}\n\n${o.by}\nMG Complaints Team`;
+  const text = `${o.returned ? "Returned complaint" : "New customer complaint"} ${o.c.case_no}\nAnswer by: ${fmtWhen(o.c.due_at)}\n${o.c.requests.map((r) => (r.fix && Object.keys(r.fix).length ? Object.entries(r.fix).map(([d, f]) => `WIP ${r.wip} - correct ${cxDocLabel(d)}: ${f.reason}`).join("\n") : `WIP ${r.wip}: ${r.docs.map(cxDocLabel).join(", ")}`)).join("\n")}\n${o.note ? `\nNote: ${o.note}\n` : ""}\nOpen in the portal: ${o.link}\n\n${o.by}\nMG Complaints Team`;
   await send(o.returned ? "complaint-returned" : "complaint-new", [o.to], o.cc, subject, text, html({ heading: o.returned ? "Complaint returned to you" : "New customer complaint", intro, c: o.c, note: o.note, noteTitle: o.returned ? "Why it was returned" : "From the complaints team", button: "Open the complaint", link: o.link, signer: o.by }), o.userId);
 }
 
