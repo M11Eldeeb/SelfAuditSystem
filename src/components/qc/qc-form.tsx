@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addQcTechnician, discardQcUpload, lookupQcWip, prepareQcUpload, retestQc, saveQcDraft, submitQc, type QcFormOptions, type QcWipInfo } from "@/app/actions/qc";
-import { ASSIGNEE_ROLE_LABEL, QC_MAX_FILES, QC_REPAIR_TYPES, emptyRca, purposeLabel, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
+import { ASSIGNEE_ROLE_LABEL, QC_MAX_FILES, QC_PURPOSE_GROUPS, QC_REPAIR_TYPES, emptyRca, purposeLabel, rcaMissing, type QcAssignee, type QcRca, type QcTechnician } from "@/lib/qc/constants";
 import { fmtBytes, uploadToSession } from "@/components/tech-claims/upload";
+import { qcHintsFor, type QcHint } from "@/app/actions/qc-hints";
 import { emptyChecklist, sectionsFor, unanswered, type Checklist } from "@/lib/qc/checklist";
 import type { NewQcDraftData, SavedFile } from "@/lib/qc/drafts";
 import { ChecklistForm, flaggedItems } from "./checklist-form";
@@ -42,6 +43,34 @@ function Section({ n, title, children, id }: { n: number; title: string; childre
 }
 
 /** A row of big buttons to pick one value (no small radio circles or dropdowns on a phone). */
+/** Common items to check on this model: the hidden parts the warranty officers picked, most claimed first. */
+function QcHints({ model }: { model: string }) {
+  const [hints, setHints] = useState<{ model: string; list: QcHint[] } | null>(null);
+  useEffect(() => {
+    if (!model) return;
+    let live = true;
+    qcHintsFor(model).then((r) => live && setHints({ model, list: r.hints ?? [] }));
+    return () => {
+      live = false;
+    };
+  }, [model]);
+  const list = hints && hints.model === model ? hints.list : [];
+  if (!model || !list.length) return null;
+  return (
+    <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
+      <div className="text-sm font-bold text-amber-950">💡 Common items to check on the {model}</div>
+      <ul className="mt-1.5 grid gap-1 text-sm text-amber-950 sm:grid-cols-2">
+        {list.map((h) => (
+          <li key={h.part} className="flex gap-1.5">
+            <span aria-hidden>•</span>
+            <span>{h.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Choice<T extends string>({ options, value, onChange, cols = 2 }: { options: { key: T; label: string }[]; value: T | ""; onChange: (v: T) => void; cols?: 1 | 2 | 3 }) {
   return (
     <div className={`grid gap-2 ${cols === 3 ? "grid-cols-1 sm:grid-cols-3" : cols === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
@@ -491,7 +520,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
   const [vin, setVin] = useState(d.vin ?? "");
   const [info, setInfo] = useState<QcWipInfo | null>(null);
   const [odometerIn, setOdometerIn] = useState(d.odometerIn ?? "");
-  const group = "quality_control";
+  const [group, setGroup] = useState<string>(d.group ?? "");
   const [technicians, setTechnicians] = useState<QcTechnician[]>(d.technicians ?? []);
   const [teamLeader, setTeamLeader] = useState(d.teamLeader ?? "");
   const [model, setModel] = useState(d.model ?? "");
@@ -527,8 +556,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
     router.push("/qc");
     router.refresh();
   }
-  // No longer asked on the form: a QC is always Quality Control.
-  const purpose = "quality_control";
+  const purpose = group;
 
   const [dupOpen, setDupOpen] = useState(false);
 
@@ -608,9 +636,14 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
             </select>
           </Field>
         </div>
+        <QcHints model={model} />
       </Section>
 
-      <Section n={2} title="People">
+      <Section n={2} title="QC type *">
+        <Choice options={QC_PURPOSE_GROUPS.map((g) => ({ key: g.key as string, label: g.label }))} value={group} onChange={setGroup} cols={3} />
+      </Section>
+
+      <Section n={3} title="People">
         <Field title="Technician(s) *">
           <TechnicianPicker options={options.technicians} value={technicians} onChange={setTechnicians} />
         </Field>
@@ -619,7 +652,7 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
         </Field>
       </Section>
 
-      <Section n={3} title="Repair">
+      <Section n={4} title="Repair">
         <Field title="Repair type *">
           <Choice options={QC_REPAIR_TYPES.map((r) => ({ key: r.key as string, label: r.label }))} value={repairType} onChange={setRepairType} cols={3} />
         </Field>
@@ -632,16 +665,16 @@ export function QcNewForm({ options, draft }: { options: QcFormOptions; draft?: 
       </Section>
 
       {sectionsFor(repairType).length > 0 && (
-        <Section n={4} title="Inspection sheet">
+        <Section n={5} title="Inspection sheet">
           <ChecklistForm value={{ ...checklist, repairType }} onChange={setChecklist} />
         </Section>
       )}
 
-      <Section n={sectionsFor(repairType).length ? 5 : 4} title="Result">
+      <Section n={sectionsFor(repairType).length ? 6 : 5} title="Result">
         <ResultFields result={result} setResult={setResult} comment={comment} setComment={setComment} finalOdometer={finalOdometer} setFinalOdometer={setFinalOdometer} rca={rca} setRca={setRca} assignees={options.assignees} />
       </Section>
 
-      <Section n={sectionsFor(repairType).length ? 6 : 5} title="Files (optional)">
+      <Section n={sectionsFor(repairType).length ? 7 : 6} title="Files (optional)">
         <FilesField files={files} />
       </Section>
 

@@ -2,6 +2,7 @@
 
 export const QC_PURPOSES = [
   { key: "quality_control", label: "Quality Control" },
+  { key: "rework", label: "Rework" },
   { key: "back_job", label: "Back Job" },
   { key: "test_drive_customer", label: "Test Drive - With Customer", group: "Test Drive" },
   { key: "test_drive_pre_repair", label: "Test Drive - Pre-Repair", group: "Test Drive" },
@@ -12,12 +13,13 @@ export const QC_PURPOSES = [
 export type QcPurpose = (typeof QC_PURPOSES)[number]["key"];
 
 /**
- * The form offers two purposes: Quality Control and Back Job. The older ones (test drives, comeback, diagnosis
+ * The form offers three types: Quality Control, Rework and Comeback. The older ones (back job, test drives, diagnosis
  * verification) stay in QC_PURPOSES only so records saved with them still show their name.
  */
 export const QC_PURPOSE_GROUPS = [
   { key: "quality_control", label: "Quality Control" },
-  { key: "back_job", label: "Back Job" },
+  { key: "rework", label: "Rework" },
+  { key: "comeback", label: "Comeback" },
 ] as const;
 export const QC_TEST_DRIVE_KIND_LABEL: Record<string, string> = {
   test_drive_customer: "With Customer",

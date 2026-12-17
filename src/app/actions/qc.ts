@@ -283,7 +283,7 @@ export async function submitQc(input: QcNewInput): Promise<{ id?: string; error?
     if (!wip) return { error: "Enter the WIP number (5 digits)." };
     const odometerIn = num(input.odometerIn);
     if (odometerIn == null || odometerIn > 3_000_000) return { error: "Enter the odometer in." };
-    if (!QC_PURPOSE_GROUPS.some((p) => p.key === input.purpose)) return { error: "Choose the purpose of the QC test." };
+    if (!QC_PURPOSE_GROUPS.some((p) => p.key === input.purpose)) return { error: "Choose the QC type (Quality Control, Rework or Comeback)." };
     if (!QC_REPAIR_TYPES.some((p) => p.key === input.repairType)) return { error: "Choose the repair type." };
     const model = input.model.trim().slice(0, 60);
     if (!model) return { error: "Choose the vehicle model." };
@@ -482,7 +482,7 @@ export async function submitSavedQc(id: string): Promise<{ error?: string }> {
     uploadWips: [...new Set(files.map((f) => f.wip).filter((w): w is string => !!w))],
     vin: d.vin ?? "",
     odometerIn: d.odometerIn ?? "",
-    purpose: "quality_control", // the form no longer asks: a QC is always Quality Control
+    purpose: d.group ?? "",
     model: d.model ?? "",
     teamLeader: d.teamLeader ?? "",
     replacedParts: d.replacedParts ?? "",

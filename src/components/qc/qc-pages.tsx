@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CurrentUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -59,7 +60,14 @@ export async function QcListPage({ user, base, params, newHref }: { user: Curren
   ];
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold tracking-tight text-neutral-900">Quality Control</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold tracking-tight text-neutral-900">Quality Control</h1>
+        {user.role === "officer" && (
+          <Link href="/admin/quality-control/hints" className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-neutral-800 ring-1 ring-neutral-300 hover:bg-neutral-50">
+            💡 Hints for the controllers
+          </Link>
+        )}
+      </div>
       <QcTabs base={base} active="list" newHref={newHref} />
       <QcRangePills action={base} range={range} extra={{ status, ...(params.q ? { q: params.q } : {}), ...(controllerId ? { controller: controllerId } : {}) }} branchId={branchId} />
       <div className="flex flex-wrap items-center gap-2">
