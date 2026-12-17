@@ -14,6 +14,7 @@ export const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "service_advisor", label: "Service advisor" },
   { value: "quality_controller", label: "Quality controller" },
   { value: "quality_supervisor", label: "Quality supervisor (QC of all branches)" },
+  { value: "complaints_team", label: "Complaints team (customer complaints, all branches)" },
   { value: "queue_user", label: "Customer queue only (e.g. parts advisor, reception)" },
 ];
 

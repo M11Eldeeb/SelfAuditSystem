@@ -98,6 +98,7 @@ const ROLE_LABEL: Record<string, string> = {
   queue_user: "Queue",
   quality_controller: "Quality controller",
   quality_supervisor: "Quality supervisor",
+  complaints_team: "Complaints team",
 };
 
 export function NavBar({

@@ -64,6 +64,8 @@ function keyFor(href: string, label: string): string {
   if (h === "/technician" || l === "my claims") return "list";
   if (h.endsWith("/query")) return "query";
   if (h === "/qs") return "dashboard";
+  if (h === "/cx" || h.startsWith("/complaint")) return "list";
+  if (h === "/cx/new") return "query";
   if (h.includes("quality-control") || h === "/qc" || h.startsWith("/qc/analysis") || h === "/qs/reports" || l === "qc records") return "quality";
   if (h.includes("/msi")) return "results";
   if (h.includes("dashboard") || h.includes("sub-dealer")) return "dashboard";

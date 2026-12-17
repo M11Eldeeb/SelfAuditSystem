@@ -84,6 +84,7 @@ export function homePathFor(role: UserRole | null | undefined): string {
   if (role === "service_advisor") return "/advisor/home";
   if (role === "quality_controller") return "/qc/home";
   if (role === "quality_supervisor") return "/qs";
+  if (role === "complaints_team") return "/cx";
   if (role === "queue_user") return "/queue/home";
   if (role === "workshop_supervisor" || role === "team_leader") return "/workshop/home";
   return "/audit/home"; // branch admin and service manager

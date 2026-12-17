@@ -26,6 +26,7 @@ const ROLE_LABEL: Record<string, string> = {
   service_advisor: "Service advisor",
   quality_controller: "Quality controller",
   quality_supervisor: "Quality supervisor",
+  complaints_team: "Complaints team",
   queue_user: "Queue only",
   branch_admin: "Branch admin",
 };
