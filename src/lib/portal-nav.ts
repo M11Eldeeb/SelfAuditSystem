@@ -16,6 +16,14 @@ import { isCourtesyReception, isReception, isReceptionManager } from "@/lib/rece
 import { getQueueAccess, queueBranches, type QueueAccess, type QueueBranch } from "@/lib/queue/server";
 import { SPARE_PARTS_OPEN } from "@/lib/queue/core";
 import { QUEUE_GROUP } from "@/lib/rail";
+import { hasCx, myOpenCxCount } from "@/lib/cx/server";
+
+/** "Complaint cases" for a person who was ever sent a customer complaint (the badge: the ones waiting for him). */
+async function cxLinks(user: CurrentUser): Promise<NavLink[]> {
+  if (!(await hasCx(user.id))) return [];
+  const open = await myOpenCxCount(user.id);
+  return [{ href: "/complaint", label: "Complaint cases", ...(open ? { badge: String(open) } : {}) }];
+}
 
 /**
  * The portal menu of each area (the links, the dashboards and the bell), in one place: the area layouts use it, and so does the
@@ -216,25 +224,27 @@ const SERVICE_MANAGER_LINKS: NavLink[] = [
 export async function auditNav(user: CurrentUser): Promise<PortalNav> {
   if (user.managerKind === "service_manager") {
     const supabase = await createClient();
-    const [notifications, { data: branch }, subDealer, service] = await Promise.all([
+    const [notifications, { data: branch }, subDealer, service, cx] = await Promise.all([
       getNotifications(user),
       supabase.from("self_audit_branches").select("name").eq("id", user.branch_id!).maybeSingle(),
       branchHasSubDealer(supabase, user.branch_id),
       serviceMenu("/audit"),
+      cxLinks(user),
     ]);
     return {
-      links: withQueue(SERVICE_MANAGER_LINKS, service.queue),
+      links: withQueue([...SERVICE_MANAGER_LINKS, ...cx], service.queue),
       notifications,
       roleDetail: branch?.name,
       kpis: kpiLinks({ base: "/audit/dashboard", tabs: tabsFor(false, true, false, true), subDealer, quality: true, extra: service.kpis }),
     };
   }
-  const [notifications, diaryAccess, inquiryBadge, claimsWaiting, service] = await Promise.all([
+  const [notifications, diaryAccess, inquiryBadge, claimsWaiting, service, cx] = await Promise.all([
     getNotifications(user),
     getRejectedClaimsAccess(user),
     inquiriesBadge(user),
     techClaimsWaiting(user),
     serviceMenu("/audit"),
+    cxLinks(user),
   ]);
   // Until the diary is unlocked for branch admins its tab carries a "Soon" tag.
   const links = BRANCH_ADMIN_LINKS.map((l) =>
@@ -249,6 +259,7 @@ export async function auditNav(user: CurrentUser): Promise<PortalNav> {
   // The branch admin has no Major Service Indicators page: the other Service dashboards only.
   // A warranty admin who also repairs: his technician claims.
   if (user.tech_submit) links.push({ href: "/technician", label: "My technician claims" });
+  links.push(...cx);
   return { links: withQueue(links, service.queue), notifications, kpis: kpiLinks({ base: "/audit/dashboard", tabs: tabsFor(false, false), quality: true, extra: service.kpis.filter((k) => !k.href.endsWith("/msi")) }) };
 }
 
@@ -267,7 +278,7 @@ const ADVISOR_LINKS: NavLink[] = [
 
 /** The service advisor area; the reception team of the customer queue uses the same pages (and Query) - see lib/reception. */
 export async function advisorNav(user: CurrentUser): Promise<PortalNav> {
-  const [feedback, notifications, service] = await Promise.all([feedbackLink(user.id, "/advisor/feedback"), getNotifications(user), serviceMenu("/advisor")]);
+  const [feedback, notifications, service, cx] = await Promise.all([feedbackLink(user.id, "/advisor/feedback"), getNotifications(user), serviceMenu("/advisor"), cxLinks(user)]);
   // The reception team (customer queue): the same pages without the branch dashboard, plus Query.
   const reception = isReception(user);
   // A queue account given courtesy car access (e.g. a receptionist): Courtesy Cars only.
@@ -276,7 +287,7 @@ export async function advisorNav(user: CurrentUser): Promise<PortalNav> {
   // The reception team has no branch dashboard: the Service and Complaints dashboards; the reception manager also the warranty Overview.
   const overview: RailKpi[] = user.queue_role === "manager" ? [{ href: "/advisor/dashboard?tab=overview", label: "Overview", title: "Warranty KPI overview", dept: "warranty" }] : [];
   return {
-    links: withQueue([...links, feedback], service.queue),
+    links: withQueue([...links, ...cx, feedback], service.queue),
     notifications,
     kpis: reception ? [...overview, ...service.kpis] : kpiLinks({ base: "/advisor/dashboard", tabs: tabsFor(false, false), extra: service.kpis }),
   };

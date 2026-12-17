@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser, homePathFor } from "@/lib/auth";
 import { NavBar } from "@/components/nav-bar";
+import { portalNavFor } from "@/lib/portal-nav";
 import { getCase } from "@/lib/cx/server";
 import { CxCaseView } from "@/components/cx/case-view";
 
@@ -14,11 +15,12 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   if (user.role === "complaints_team") redirect(`/cx/${id}`);
   const c = await getCase(user, id);
   if (!c) notFound();
+  const nav = await portalNavFor(user);
   return (
     <div className="app-shell-bg flex min-h-screen flex-col">
-      <NavBar user={user} links={[{ href: homePathFor(user.role), label: "Home" }]} />
+      <NavBar user={user} links={nav?.links ?? [{ href: homePathFor(user.role), label: "Home" }]} notifications={nav?.notifications} kpis={nav?.kpis} roleDetail={nav?.roleDetail} />
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">
-        <CxCaseView c={c} mode="advisor" />
+        <CxCaseView c={c} mode="advisor" me={user.id} />
       </main>
     </div>
   );

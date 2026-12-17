@@ -48,19 +48,30 @@ export function NewCxCase({ options }: { options: CxOptions }) {
   const router = useRouter();
   const [shots, setShots] = useState<Shot[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
+  const [pastedText, setPastedText] = useState(false);
   const [f, setF] = useState<NewCxInput>({ caseNo: "", ticketNo: "", title: "", description: "", branchId: "", branchText: "", advisorId: "", advisorText: "", vin: "", plate: "", model: "", modelYear: "", validity: "", requests: [{ wip: "", docs: [] }], teamNote: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const set = (p: Partial<NewCxInput>) => setF((x) => ({ ...x, ...p }));
+  // Fields the team typed in are never replaced by what is read later.
+  const touched = useRef(new Set<string>());
+  const set = (p: Partial<NewCxInput>) => {
+    for (const k of Object.keys(p)) touched.current.add(k);
+    setF((x) => ({ ...x, ...p }));
+  };
 
-  /** Fills the empty fields from what was read, and matches the branch and the advisor. */
+  /**
+   * Fills the fields from what was read and matches the branch and the advisor. Copied text is exact: it replaces what a
+   * screenshot gave. A screenshot fills empty fields only (the description: the longest one read).
+   */
   const apply = useCallback(
-    (r: ReadFields) =>
+    (r: ReadFields, exact: boolean) =>
       setF((x) => {
         const next = { ...x };
         const fill = (k: keyof NewCxInput, v?: string) => {
-          if (v && !String(next[k] ?? "").trim()) (next as Record<string, unknown>)[k] = v;
+          if (!v || touched.current.has(k)) return;
+          const cur = String(next[k] ?? "").trim();
+          if (exact || !cur || (k === "description" && v.length > cur.length)) (next as Record<string, unknown>)[k] = v;
         };
         fill("caseNo", r.caseNo);
         fill("ticketNo", r.ticketNo);
@@ -98,7 +109,7 @@ export function NewCxCase({ options }: { options: CxOptions }) {
       setShots((s) => [...s, { id, url, state: "reading" }]);
       try {
         const text = await readScreenshot(url, setProgress);
-        apply(parseComplaintText(text));
+        apply(parseComplaintText(text), false);
         setShots((s) => s.map((x) => (x.id === id ? { ...x, state: "done" } : x)));
       } catch {
         setShots((s) => s.map((x) => (x.id === id ? { ...x, state: "failed" } : x)));
@@ -109,11 +120,20 @@ export function NewCxCase({ options }: { options: CxOptions }) {
     [apply],
   );
 
-  // Ctrl+V anywhere on the page pastes a screenshot.
+  // Ctrl+V anywhere on the page (outside a field): a screenshot is read, copied text is taken as it is.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = [...(e.clipboardData?.items ?? [])].filter((i) => i.type.startsWith("image/"));
-      if (!items.length) return;
+      const target = e.target as HTMLElement | null;
+      if (!items.length) {
+        const inField = !!target?.closest("input, textarea, select, [contenteditable]");
+        const text = e.clipboardData?.getData("text/plain") ?? "";
+        if (inField || !text.trim()) return;
+        e.preventDefault();
+        apply(parseComplaintText(text), true);
+        setPastedText(true);
+        return;
+      }
       e.preventDefault();
       for (const i of items) {
         const file = i.getAsFile();
@@ -122,12 +142,19 @@ export function NewCxCase({ options }: { options: CxOptions }) {
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [addImage]);
+  }, [addImage, apply]);
 
   const advisors = useMemo(() => {
     const list = f.branchId ? options.advisors.filter((a) => a.branchId === f.branchId) : options.advisors;
     return f.advisorId && !list.some((a) => a.id === f.advisorId) ? [...list, ...options.advisors.filter((a) => a.id === f.advisorId)] : list;
   }, [options.advisors, f.branchId, f.advisorId]);
+
+  // Everyone a WIP can be sent to, by branch (a WIP may be from another branch).
+  const byBranch = useMemo(
+    () =>
+      [...options.branches.map((b) => ({ label: b.name, people: options.advisors.filter((a) => a.branchId === b.id) })), { label: "No branch", people: options.advisors.filter((a) => !a.branchId) }].filter((g) => g.people.length),
+    [options],
+  );
 
   const setReq = (i: number, p: Partial<CxRequest>) => set({ requests: f.requests.map((r, j) => (j === i ? { ...r, ...p } : r)) });
 
@@ -151,9 +178,13 @@ export function NewCxCase({ options }: { options: CxOptions }) {
         }}
         className="rounded-2xl border-2 border-dashed border-neutral-300 bg-white p-5 text-center"
       >
-        <div className="text-[15px] font-semibold text-neutral-900">1 · Paste the screenshot of the complaint (Ctrl + V)</div>
+        <div className="text-[15px] font-semibold text-neutral-900">1 · Paste the complaint here (Ctrl + V)</div>
+        <p className="mt-1 text-sm text-neutral-700">
+          <b>Most accurate:</b> on the complaint page of the system press <b>Ctrl + A</b>, <b>Ctrl + C</b>, then click here and press <b>Ctrl + V</b> - the text is taken exactly.
+        </p>
+        {pastedText && <p className="mt-1 text-sm font-semibold text-emerald-700">✓ Text pasted - check the fields below.</p>}
         <p className="mt-1 text-sm text-neutral-500">
-          Or drop it here, or{" "}
+          Or paste a screenshot (read automatically - Arabic may have mistakes), drop it here, or{" "}
           <button type="button" onClick={() => fileRef.current?.click()} className="font-semibold text-[#c4121a] underline">
             choose an image
           </button>
@@ -260,7 +291,20 @@ export function NewCxCase({ options }: { options: CxOptions }) {
           <div key={i} className="space-y-2 rounded-xl bg-neutral-50 p-3 ring-1 ring-black/[0.05]">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-neutral-700">WIP</span>
-              <input value={r.wip} onChange={(e) => setReq(i, { wip: e.target.value.replace(/\D/g, "").slice(0, 8) })} inputMode="numeric" placeholder="5 digits" className="w-32 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-[15px]" />
+              <input value={r.wip} onChange={(e) => setReq(i, { wip: e.target.value.replace(/\D/g, "").slice(0, 5) })} inputMode="numeric" maxLength={5} placeholder="5 digits" className={`w-28 rounded-lg border bg-white px-3 py-1.5 text-[15px] ${r.wip && r.wip.length !== 5 ? "border-red-400" : "border-neutral-300"}`} />
+              <span className="text-sm text-neutral-600">sent by</span>
+              <select value={r.advisorId ?? ""} onChange={(e) => setReq(i, { advisorId: e.target.value || undefined })} className="min-w-0 max-w-xs flex-1 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm">
+                <option value="">The service advisor above</option>
+                {byBranch.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.people.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
               {f.requests.length > 1 && (
                 <button type="button" onClick={() => set({ requests: f.requests.filter((_, j) => j !== i) })} className="ms-auto text-sm font-semibold text-red-600 hover:underline">
                   Remove

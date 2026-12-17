@@ -7,8 +7,8 @@ import { requireAnyUser, requireRole, type CurrentUser } from "@/lib/auth";
 import { DocsError, getDocsConnection, startDocsUpload } from "@/lib/documents/drive-docs";
 import { driveFileInfo, ensureWipSubFolder, renameDriveFile, trashDriveFile } from "@/lib/tech-claims/drive";
 import { siteOrigin } from "@/lib/site-origin";
-import { CX_ALLOWED, CX_DUE_HOURS, CX_MAX_FILES, CX_MAX_FILE_BYTES, cleanWip, cxDocLabel, isCxDoc, type CxEvent, type CxRequest } from "@/lib/cx/constants";
-import { NOT_APPLIED, canSee, cxDb, isTeam, notApplied, type CxCase } from "@/lib/cx/server";
+import { CX_ALLOWED, CX_DUE_HOURS, CX_MAX_FILES, CX_MAX_FILE_BYTES, assigneeOf, cleanWip, cxDocLabel, isCxDoc, type CxEvent, type CxRequest } from "@/lib/cx/constants";
+import { NOT_APPLIED, canSee, cxDb, isTeam, myWips, notApplied, type CxCase } from "@/lib/cx/server";
 import { mailAdvisor, mailTeam } from "@/lib/cx/mail";
 
 // Complaint cases: the complaints team opens a case and asks a service advisor for documents per WIP; the advisor
@@ -56,15 +56,17 @@ export type NewCxInput = {
   teamNote: string;
 };
 
-function cleanRequests(list: unknown): CxRequest[] | string {
+function cleanRequests(list: unknown, people: Set<string>): CxRequest[] | string {
   const out: CxRequest[] = [];
   for (const r of Array.isArray(list) ? list : []) {
     const wip = cleanWip((r as CxRequest)?.wip);
-    if (!wip) return `"${clip((r as CxRequest)?.wip, 20)}" is not a WIP number (4 to 8 digits).`;
+    if (!wip) return `"${clip((r as CxRequest)?.wip, 20)}" is not a WIP number (5 digits).`;
+    const advisorId = String((r as CxRequest).advisorId ?? "");
+    if (advisorId && !people.has(advisorId)) return `Choose who sends the documents of WIP ${wip} again.`;
     const docs = [...new Set(((r as CxRequest).docs ?? []).map(String).filter(isCxDoc))];
     if (!docs.length) return `Choose the documents needed for WIP ${wip}.`;
     if (out.some((x) => x.wip === wip)) return `WIP ${wip} is twice in the list.`;
-    out.push({ wip, docs, ...(clip((r as CxRequest).note, 500) ? { note: clip((r as CxRequest).note, 500) } : {}) });
+    out.push({ wip, docs, ...(clip((r as CxRequest).note, 500) ? { note: clip((r as CxRequest).note, 500) } : {}), ...(advisorId ? { advisorId } : {}) });
   }
   return out.slice(0, 10);
 }
@@ -72,14 +74,16 @@ function cleanRequests(list: unknown): CxRequest[] | string {
 /** The complaints team opens a case and sends it to the advisor (e-mail with the team member in Cc). */
 export async function createCxCase(input: NewCxInput): Promise<{ id?: string; error?: string }> {
   const user = await requireRole("complaints_team");
-  const requests = cleanRequests(input.requests);
+  const options = await cxOptions();
+  const requests = cleanRequests(input.requests, new Set(options.advisors.map((a) => a.id)));
   if (typeof requests === "string") return { error: requests };
   if (!requests.length) return { error: "Add at least one WIP and the documents needed." };
   const description = clip(input.description, 8000);
   if (!description) return { error: "Write (or paste) the complaint description." };
   const db = cxDb();
   const { data: adv } = await db.from("self_audit_users").select("id, full_name, email, branch_id").eq("id", input.advisorId).maybeSingle();
-  if (!adv) return { error: "Choose the service advisor." };
+  if (!adv || !options.advisors.some((a) => a.id === adv.id)) return { error: "Choose the service advisor." };
+  for (const r of requests) if (r.advisorId === adv.id) delete r.advisorId;
   const branchId = input.branchId || adv.branch_id;
   if (!branchId) return { error: "Choose the branch." };
   const now = new Date();
@@ -111,11 +115,24 @@ export async function createCxCase(input: NewCxInput): Promise<{ id?: string; er
   if (error) return { error: notApplied(error.message) ? NOT_APPLIED : error.message };
   const origin = await siteOrigin();
   const { data: branch } = await db.from("self_audit_branches").select("name").eq("id", branchId).maybeSingle();
-  after(() =>
-    mailAdvisor({ returned: false, c: { ...row, branchName: branch?.name ?? null }, to: adv.email, advisorName: adv.full_name ?? adv.email, cc: [user.email], note: row.team_note, link: `${origin}/complaint/${data.id}`, by: nameOf(user), userId: user.id }),
-  );
+  const c = { ...row, id: data.id, branchName: branch?.name ?? null } as CxCase & { branchName: string | null };
+  after(() => mailEveryone(c, false, row.team_note, user, origin));
   revalidatePath("/cx");
   return { id: data.id };
+}
+
+/**
+ * E-mails each person of the case (team member in Cc): the case's advisor gets every WIP, another WIP's advisor only
+ * his own WIPs.
+ */
+async function mailEveryone(c: CxCase & { branchName: string | null }, returned: boolean, note: string | null, by: CurrentUser, origin: string) {
+  const ids = [...new Set([c.advisor_id, ...c.requests.map((r) => assigneeOf(c, r))].filter((x): x is string => !!x))];
+  const { data: people } = await cxDb().from("self_audit_users").select("id, full_name, email").in("id", ids);
+  const cc = [...new Set([by.email, ...(c.created_by_email ? [c.created_by_email] : [])])];
+  for (const p of (people ?? []) as { id: string; full_name: string | null; email: string }[]) {
+    const requests = p.id === c.advisor_id ? c.requests : c.requests.filter((r) => r.advisorId === p.id);
+    await mailAdvisor({ returned, c: { ...c, requests }, to: p.email, advisorName: p.full_name ?? p.email, cc, note, link: `${origin}/complaint/${c.id}`, by: nameOf(by), userId: by.id });
+  }
 }
 
 /** The case, if this person may work on it now: the team always; the advisor while it is with him. */
@@ -126,11 +143,14 @@ async function caseFor(id: string, forAdvisor: boolean): Promise<{ user: Current
   if (error) return { error: notApplied(error.message) ? NOT_APPLIED : error.message };
   if (!c || !canSee(user, c)) return { error: "Case not found." };
   if (forAdvisor) {
-    if (c.advisor_id !== user.id) return { error: "Only the service advisor of this case adds its documents." };
+    if (!myWips(user, c as CxCase).length) return { error: "No WIP of this case is assigned to you." };
     if (c.status !== "with_advisor") return { error: c.status === "closed" ? "This case is closed." : "This case was already submitted - wait for the complaints team." };
   } else if (!isTeam(user)) return { error: "Only the complaints team does this." };
   return { user, c: c as CxCase };
 }
+
+/** The WIPs this advisor still has to send (assigned to him, not submitted yet). */
+const openWips = (user: CurrentUser, c: CxCase) => myWips(user, c).filter((r) => !r.submittedAt);
 
 async function caseFolder(c: CxCase, wip: string): Promise<string> {
   const { data: branch } = await cxDb().from("self_audit_branches").select("id, name").eq("id", c.branch_id).maybeSingle();
@@ -145,7 +165,7 @@ export type CxFileMeta = { name: string; type: string; size: number };
 export async function prepareCxUpload(caseId: string, wip: string, docKey: string, file: CxFileMeta): Promise<{ session?: string; error?: string }> {
   const r = await caseFor(caseId, true);
   if ("error" in r) return r;
-  if (!r.c.requests.some((q) => q.wip === wip) || !isCxDoc(docKey)) return { error: "Choose a WIP and a document of this case." };
+  if (!openWips(r.user, r.c).some((q) => q.wip === wip) || !isCxDoc(docKey)) return { error: "This WIP is not waiting for your documents." };
   if (!(file.size > 0)) return { error: `"${file.name}" is empty.` };
   if (file.size > CX_MAX_FILE_BYTES) return { error: `"${file.name}" is larger than 500 MB.` };
   if (!CX_ALLOWED.test(file.type || "")) return { error: `"${file.name}": only photos, videos and PDF files.` };
@@ -167,7 +187,7 @@ export async function prepareCxUpload(caseId: string, wip: string, docKey: strin
 export async function registerCxFile(caseId: string, wip: string, docKey: string, driveFileId: string): Promise<{ file?: { id: string; name: string; mime_type: string; size_bytes: number; created_at: string }; error?: string }> {
   const r = await caseFor(caseId, true);
   if ("error" in r) return r;
-  if (!r.c.requests.some((q) => q.wip === wip) || !isCxDoc(docKey)) return { error: "Choose a WIP and a document of this case." };
+  if (!openWips(r.user, r.c).some((q) => q.wip === wip) || !isCxDoc(docKey)) return { error: "This WIP is not waiting for your documents." };
   try {
     const folder = await caseFolder(r.c, wip);
     const info = await driveFileInfo(driveFileId);
@@ -192,38 +212,54 @@ export async function registerCxFile(caseId: string, wip: string, docKey: string
 /** The advisor removes a file before submitting (it goes to the Drive trash). */
 export async function removeCxFile(fileId: string): Promise<{ error?: string }> {
   const db = cxDb();
-  const { data: f } = await db.from("self_audit_cx_files").select("id, case_id, drive_file_id").eq("id", fileId).maybeSingle();
+  const { data: f } = await db.from("self_audit_cx_files").select("id, case_id, drive_file_id, wip").eq("id", fileId).maybeSingle();
   if (!f) return {};
   const r = await caseFor(f.case_id, true);
   if ("error" in r) return r;
+  if (!openWips(r.user, r.c).some((q) => q.wip === f.wip)) return { error: "This WIP was already submitted." };
   await db.from("self_audit_cx_files").delete().eq("id", fileId);
   await trashDriveFile(f.drive_file_id).catch(() => {});
   revalidatePath(`/complaint/${f.case_id}`);
   return {};
 }
 
-/** The advisor submits: the team member who opened the case gets an e-mail. */
+/**
+ * The advisor submits his WIPs. When every WIP of the case is submitted the case goes to the complaints team (e-mail to
+ * the team member who opened it).
+ */
 export async function submitCxCase(caseId: string, note: string): Promise<{ error?: string }> {
   const r = await caseFor(caseId, true);
   if ("error" in r) return r;
+  const mine = openWips(r.user, r.c);
+  if (!mine.length) return { error: "Your WIPs were already submitted." };
   const db = cxDb();
   const { data: files } = await db.from("self_audit_cx_files").select("wip, doc_key").eq("case_id", caseId);
-  const list = (files ?? []) as { wip: string; doc_key: string }[];
+  const list = ((files ?? []) as { wip: string; doc_key: string }[]).filter((f) => mine.some((m) => m.wip === f.wip));
   const reply = clip(note, 4000);
   if (!list.length && !reply) return { error: "Attach the documents (or write why they are not available) before submitting." };
-  const missing = r.c.requests.flatMap((q) => q.docs.filter((d) => !list.some((f) => f.wip === q.wip && f.doc_key === d)).map((d) => `WIP ${q.wip}: ${cxDocLabel(d)}`));
+  const missing = mine.flatMap((q) => q.docs.filter((d) => !list.some((f) => f.wip === q.wip && f.doc_key === d)).map((d) => `WIP ${q.wip}: ${cxDocLabel(d)}`));
   if (missing.length && !reply) return { error: `Missing: ${missing.join(", ")}. Attach them, or write in your reply why they are not available.` };
   const at = new Date().toISOString();
+  const requests = r.c.requests.map((q) => (mine.some((m) => m.wip === q.wip) ? { ...q, submittedAt: at, ...(reply ? { reply } : {}) } : q));
+  const done = requests.every((q) => q.submittedAt);
+  const wipsText = `WIP ${mine.map((m) => m.wip).join(", ")}`;
+  const replies = [...new Set(requests.filter((q) => q.reply).map((q) => q.reply!))];
   const { error } = await db
     .from("self_audit_cx_cases")
-    .update({ status: "submitted", advisor_note: reply || null, submitted_at: at, events: [...(r.c.events ?? []), event(r.user, "submitted", reply || undefined)] })
+    .update({
+      requests,
+      ...(done ? { status: "submitted", submitted_at: at, advisor_note: replies.join("\n\n") || null } : {}),
+      events: [...(r.c.events ?? []), event(r.user, "submitted", `${wipsText}${reply ? `: ${reply}` : ""}`)],
+    })
     .eq("id", caseId)
     .eq("status", "with_advisor");
   if (error) return { error: error.message };
-  const origin = await siteOrigin();
-  const { data: branch } = await db.from("self_audit_branches").select("name").eq("id", r.c.branch_id).maybeSingle();
-  if (r.c.created_by_email)
-    after(() => mailTeam({ c: { ...r.c, branchName: branch?.name ?? null }, to: r.c.created_by_email!, advisorName: nameOf(r.user), files: list.length, note: reply || null, link: `${origin}/cx/${caseId}`, userId: r.user.id }));
+  if (done && r.c.created_by_email) {
+    const origin = await siteOrigin();
+    const { data: branch } = await db.from("self_audit_branches").select("name").eq("id", r.c.branch_id).maybeSingle();
+    const { count } = await db.from("self_audit_cx_files").select("id", { count: "exact", head: true }).eq("case_id", caseId);
+    after(() => mailTeam({ c: { ...r.c, requests, branchName: branch?.name ?? null }, to: r.c.created_by_email!, advisorName: nameOf(r.user), files: count ?? list.length, note: replies.join("\n\n") || null, link: `${origin}/cx/${caseId}`, userId: r.user.id }));
+  }
   revalidatePath(`/complaint/${caseId}`);
   revalidatePath("/cx");
   return {};
@@ -245,27 +281,27 @@ export async function closeCxCase(caseId: string, note: string): Promise<{ error
   return {};
 }
 
-/** The team returns the case to the advisor with the reason (e-mail to him, the team member in Cc). */
+/** The team returns the case to the advisors with the reason (e-mail to each, the team member in Cc). */
 export async function returnCxCase(caseId: string, note: string): Promise<{ error?: string }> {
   const r = await caseFor(caseId, false);
   if ("error" in r) return r;
   const why = clip(note, 2000);
   if (!why) return { error: "Write what is missing or wrong." };
   const db = cxDb();
+  const requests = r.c.requests.map((q) => {
+    const rest = { ...q };
+    delete rest.submittedAt;
+    return rest;
+  });
   const { error } = await db
     .from("self_audit_cx_cases")
-    .update({ status: "with_advisor", returned_count: (r.c.returned_count ?? 0) + 1, closed_at: null, closed_by_name: null, events: [...(r.c.events ?? []), event(r.user, r.c.status === "closed" ? "reopened" : "returned", why)] })
+    .update({ status: "with_advisor", requests, returned_count: (r.c.returned_count ?? 0) + 1, closed_at: null, closed_by_name: null, events: [...(r.c.events ?? []), event(r.user, r.c.status === "closed" ? "reopened" : "returned", why)] })
     .eq("id", caseId);
   if (error) return { error: error.message };
-  const [{ data: adv }, { data: branch }] = await Promise.all([
-    db.from("self_audit_users").select("full_name, email").eq("id", r.c.advisor_id).maybeSingle(),
-    db.from("self_audit_branches").select("name").eq("id", r.c.branch_id).maybeSingle(),
-  ]);
+  const { data: branch } = await db.from("self_audit_branches").select("name").eq("id", r.c.branch_id).maybeSingle();
+  const c = { ...r.c, requests, branchName: branch?.name ?? null };
   const origin = await siteOrigin();
-  if (adv?.email)
-    after(() =>
-      mailAdvisor({ returned: true, c: { ...r.c, branchName: branch?.name ?? null }, to: adv.email, advisorName: adv.full_name ?? adv.email, cc: [r.user.email, ...(r.c.created_by_email ? [r.c.created_by_email] : [])], note: why, link: `${origin}/complaint/${caseId}`, by: nameOf(r.user), userId: r.user.id }),
-    );
+  after(() => mailEveryone(c, true, why, r.user, origin));
   revalidatePath(`/cx/${caseId}`);
   revalidatePath("/cx");
   return {};

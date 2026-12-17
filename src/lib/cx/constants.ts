@@ -23,18 +23,22 @@ export const CX_STATUS_LABEL: Record<string, string> = {
   closed: "Closed",
 };
 
-export type CxRequest = { wip: string; docs: string[]; note?: string };
+/** One WIP of a case: the documents needed, who sends them (default: the case's advisor) and when he submitted them. */
+export type CxRequest = { wip: string; docs: string[]; note?: string; advisorId?: string; submittedAt?: string; reply?: string };
 export type CxEvent = { at: string; by: string; kind: "created" | "submitted" | "returned" | "closed" | "reopened" | "note"; note?: string };
 
 export const CX_MAX_FILE_BYTES = 500 * 1024 * 1024;
 export const CX_MAX_FILES = 80;
 export const CX_ALLOWED = /^(image\/|video\/|application\/pdf$)/;
 
-/** "12345" or "rss-12345" -> 5 digits (the WIP number as the branches use it). */
+/** A WIP number: exactly 5 digits. */
 export const cleanWip = (s: string) => {
-  const d = String(s ?? "").replace(/\D/g, "");
-  return d.length >= 4 && d.length <= 8 ? d : null;
+  const d = String(s ?? "").trim();
+  return /^\d{5}$/.test(d) ? d : null;
 };
+
+/** Who sends a WIP's documents: its own advisor, else the case's. */
+export const assigneeOf = (c: { advisor_id: string | null }, r: { advisorId?: string }) => r.advisorId || c.advisor_id;
 
 const RIYADH = { timeZone: "Asia/Riyadh", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true } as const;
 /** A time stamp in Saudi time, e.g. "17 Dec 2026, 09:40 am". */

@@ -16,7 +16,7 @@ export default async function CxCasePage({ params }: { params: Promise<{ id: str
       <Link href="/cx" className="text-sm font-semibold text-neutral-600 hover:underline">
         ← Complaints
       </Link>
-      <CxCaseView c={c} mode="team" />
+      <CxCaseView c={c} mode="team" me={user.id} />
     </div>
   );
 }
